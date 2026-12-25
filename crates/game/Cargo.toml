@@ -1,0 +1,52 @@
+[package]
+name = "di_game"
+default-run = "denezhnaya-imperiya"
+description = "Денежная империя: приложение Bevy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "denezhnaya-imperiya"
+path = "src/main.rs"
+
+# Отдельное окно запуска: настройки экрана и кнопка «Запустить игру».
+[[bin]]
+name = "launcher"
+path = "src/launcher.rs"
+
+[dependencies]
+di_core = { path = "../core" }
+# Модели читаются своим кодом в фоне: из них сразу собираются меши кусков города.
+gltf = { version = "1.4", default-features = false, features = ["names", "utils"] }
+# Сжатие файла горожан; та же версия уже нужна Bevy.
+flate2 = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Свой поток вывода звука; та же версия уже нужна Bevy.
+rodio = { version = "0.22", default-features = false, features = ["playback"] }
+# Только для профиля: включают трассировку систем. `bevy/trace` тянет ещё и лишние библиотеки.
+trace_ecs = { package = "bevy_ecs", version = "0.20.1", optional = true, features = ["trace"] }
+trace_app = { package = "bevy_app", version = "0.20.1", optional = true, features = ["trace"] }
+trace_utils = { package = "bevy_utils", version = "0.20.1", optional = true, features = ["debug"] }
+
+[dependencies.bevy]
+version = "0.20.1"
+default-features = false
+features = ["3d", "ui", "audio", "free_camera"]
+
+# Значок окна: те же версия и набор возможностей, что у Bevy.
+[target.'cfg(windows)'.dependencies]
+winit = { version = "0.30", default-features = false }
+
+# Значок и описание exe.
+[build-dependencies]
+embed-resource = "3"
+
+# Профиль систем для замеров: `--bench` печатает время каждой.
+[features]
+profile = ["dep:trace_ecs", "dep:trace_app", "dep:trace_utils"]
+
+[lints]
+workspace = true

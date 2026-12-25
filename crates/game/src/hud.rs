@@ -1,0 +1,351 @@
+//! Верхняя строка в партии (макет `docs/design/game-ui.png`, `city/map/ui/hud.rs` ветки
+//! `work/map-and-design`): компания, баланс, дата; пауза и скорости, карта, запись, выход в меню.
+//! Третьей строкой, как в `Hud.lua`, — место, капитал, прибыль месяца и энергия персонажа.
+//! Под строкой — сообщение о записи партии или о снижении скорости из-за нагрузки.
+//!
+//! Экономике строка только отправляет `Command::Speed`, запись — через [`Session::save`].
+
+use bevy::{picking::events::PointerClick, prelude::*};
+use di_core::{
+    Command, Country, Game,
+    clock::Speed,
+    command::Location,
+    config::WORK_ENERGY,
+    format::{date, money},
+};
+
+use crate::city::{
+    GameCountry,
+    simulation::{Current, SaveState, Session},
+};
+use crate::lines::{GREEN, PINK};
+use crate::map::MapView;
+use crate::sound::Cue;
+use crate::widgets::{
+    CELL, EDGE, GOLD, INK, LIGHT, OFF, SEA, UiFont, button, button_with, row, text,
+};
+
+pub struct HudPlugin;
+
+impl Plugin for HudPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (press, draw)
+                .chain()
+                .after(crate::map::MapSystems)
+                .run_if(not(resource_exists::<di_game::lobby::Lobby>)),
+        );
+    }
+}
+
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+enum Tool {
+    /// Пауза или продолжить.
+    Pause,
+    Speed(Speed),
+    Map,
+    /// Окошко игры по сети.
+    Friends,
+    Save,
+    Menu,
+}
+
+#[derive(Component)]
+struct Hud;
+
+/// Значение в строке: 0 — компания, 1 — баланс, 2 — дата, 3 — репутация, 4 — место, 5 — капитал,
+/// 6 — прибыль месяца, 7 — энергия, 8 — темп «Максимума».
+#[derive(Component)]
+struct Value(usize);
+
+/// Что меняет набор кнопок; суммы и дата обновляются на месте.
+#[derive(PartialEq, Clone)]
+struct Layout {
+    /// Выбранная скорость, действительная и потолок. Длительность дня сюда не входит: она меняется
+    /// каждый день, а строка от неё не зависит.
+    speeds: [Speed; 3],
+    map: bool,
+    shared: bool,
+    info: String,
+    /// Цвет репутации: 0 — хорошая, 1 — средняя, 2 — плохая.
+    mood: u8,
+    /// Баланс в минусе, месяц убыточный, сил на смену не хватает.
+    bad: [bool; 3],
+}
+
+/// Высота строки: окна карты и персонажа начинаются ниже.
+pub const HEIGHT: f32 = 62.0;
+
+#[allow(clippy::too_many_arguments)]
+fn press(
+    mut clicks: MessageReader<PointerClick>,
+    tools: Query<&Tool>,
+    session: Option<Res<Session>>,
+    current: Res<Current>,
+    mut state: ResMut<SaveState>,
+    mut map: ResMut<MapView>,
+    mut cues: MessageWriter<Cue>,
+    mut friends: ResMut<crate::network::Card>,
+) {
+    for click in clicks.read() {
+        let Ok(&tool) = tools.get(click.entity) else {
+            continue;
+        };
+        let (Some(session), Some(snapshot)) = (&session, &current.0) else {
+            continue;
+        };
+        if state.returning {
+            continue;
+        }
+        let pace = snapshot.pace;
+        match tool {
+            Tool::Pause => session.send(Command::Speed(state.toggle_pause(pace))),
+            Tool::Speed(speed) if !pace.allows(speed) => {
+                state.info = format!("Высокая нагрузка. Доступно до ×{}", factor(pace.limit));
+                cues.write(Cue::Error);
+            }
+            Tool::Speed(speed) => {
+                state.info.clear();
+                session.send(Command::Speed(speed));
+            }
+            Tool::Map => map.request_toggle = true,
+            Tool::Friends => friends.open ^= true,
+            Tool::Save => match session.save() {
+                Ok(()) => state.info = "Сохраняем партию…".into(),
+                Err(e) => state.info = e,
+            },
+            Tool::Menu => state.return_to_menu(session),
+        }
+    }
+}
+
+fn factor(speed: Speed) -> String {
+    format!("{}", speed.factor()).replace('.', ",")
+}
+
+/// Город и район персонажа.
+fn place(country: &Country, game: &Game) -> String {
+    let (city, plot) = match game.location {
+        Location::Street { city, x, z } => (city, country.city(city).plot_under(x, z)),
+        Location::Inside { building, .. } => {
+            let plot = game.company().building(building).map(|b| b.plot);
+            (crate::windows::city_of_character(game, country), plot)
+        }
+    };
+    let name = &country.city(city).name;
+    match plot.and_then(|p| country.site(p)) {
+        Some(site) => format!("{name} · {}", site.district().name),
+        None => name.clone(),
+    }
+}
+
+/// Перестроить строку, когда меняются кнопки; суммы и дату — на месте.
+#[allow(clippy::too_many_arguments)]
+fn draw(
+    mut commands: Commands,
+    font: Option<Res<UiFont>>,
+    current: Res<Current>,
+    (session, country): (Option<Res<Session>>, Option<Res<GameCountry>>),
+    map: Res<MapView>,
+    state: Res<SaveState>,
+    old: Query<Entity, With<Hud>>,
+    mut values: Query<(&Value, &mut Text)>,
+    mut last: Local<Option<Layout>>,
+) {
+    let (Some(snapshot), Some(session), Some(font), Some(country)) =
+        (&current.0, &session, &font, &country)
+    else {
+        if last.take().is_some() {
+            for e in &old {
+                commands.entity(e).despawn();
+            }
+        }
+        return;
+    };
+    if !old.is_empty() && !(current.is_changed() || map.is_changed() || state.is_changed()) {
+        return;
+    }
+    let font = &font.0;
+    let company = snapshot.game.company();
+    let pace = snapshot.pace;
+    let profit = company.turnover.revenue - company.turnover.cost;
+    let texts = [
+        company.name.chars().take(16).collect::<String>(),
+        money(company.cash),
+        date(snapshot.game.world.cities.day),
+        format!("{:.0}", company.affairs.reputation.floor()),
+        place(&country.0, &snapshot.game),
+        format!(
+            "капитал {}",
+            money(snapshot.game.world.net_worth(snapshot.game.player))
+        ),
+        format!("за месяц {}", money(profit)),
+        format!(
+            "энергия {:.0}/{:.0}",
+            company.energy.floor(),
+            company.stats.max_energy()
+        ),
+        if pace.effective == Speed::Max {
+            format!("Макс ×{:.0}", pace.rate)
+        } else {
+            "Макс".into()
+        },
+    ];
+    let layout = Layout {
+        speeds: [pace.selected, pace.effective, pace.limit],
+        map: map.active,
+        shared: session.is_shared(),
+        info: state.info.clone(),
+        mood: match company.affairs.reputation {
+            70.0.. => 0,
+            50.0.. => 1,
+            _ => 2,
+        },
+        bad: [
+            company.cash < 0.0,
+            profit < 0.0,
+            company.energy < WORK_ENERGY,
+        ],
+    };
+    if !old.is_empty() && last.as_ref() == Some(&layout) {
+        for (key, mut value) in &mut values {
+            if value.0 != texts[key.0] {
+                value.0.clone_from(&texts[key.0]);
+            }
+        }
+        return;
+    }
+    for e in &old {
+        commands.entity(e).despawn();
+    }
+    commands
+        .spawn((
+            Hud,
+            GlobalZIndex(30),
+            BackgroundColor(INK),
+            BorderColor::all(EDGE),
+            BoxShadow::new(Color::srgba(0., 0., 0., 0.40), px(0), px(5), px(0), px(13)),
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100),
+                height: px(HEIGHT),
+                border: UiRect::bottom(px(2)),
+                padding: UiRect::axes(px(18), px(3)),
+                ..row()
+            },
+        ))
+        .with_children(|bar| {
+            for (index, title) in ["КОМПАНИЯ", "БАЛАНС", "ДАТА", "РЕПУТАЦИЯ"]
+                .into_iter()
+                .enumerate()
+            {
+                bar.spawn(Node {
+                    flex_direction: FlexDirection::Column,
+                    max_width: px([165, 150, 140, 104][index]),
+                    overflow: Overflow::clip(),
+                    ..default()
+                })
+                .with_children(|column| {
+                    column.spawn(text(font, title, 11., LIGHT));
+                    let color = match index {
+                        1 if layout.bad[0] => PINK,
+                        1 => GOLD,
+                        3 => [GREEN, GOLD, PINK][usize::from(layout.mood)],
+                        _ => Color::WHITE,
+                    };
+                    column.spawn((
+                        Value(index),
+                        text(font, &texts[index], 17., color),
+                        TextLayout::no_wrap(),
+                    ));
+                    let color = match index {
+                        2 if layout.bad[1] => PINK,
+                        2 => GREEN,
+                        3 if layout.bad[2] => PINK,
+                        _ => LIGHT,
+                    };
+                    column.spawn((
+                        Value(index + 4),
+                        text(font, &texts[index + 4], 11., color),
+                        TextLayout::no_wrap(),
+                    ));
+                });
+            }
+            bar.spawn(Node {
+                width: px(700),
+                ..row()
+            })
+            .with_children(|p| {
+                let paused = pace.selected == Speed::Paused;
+                let (label, color) = if paused {
+                    ("Далее", GOLD)
+                } else {
+                    ("Пауза", CELL)
+                };
+                if layout.shared {
+                    p.spawn(text(font, "Время общее: ×1", 14., LIGHT));
+                } else {
+                    button(p, font, label, color, Tool::Pause);
+                }
+                let speeds = Speed::LEVELS.into_iter().filter(|_| !layout.shared);
+                for speed in speeds {
+                    let color = if speed == pace.effective {
+                        GOLD
+                    } else if !pace.allows(speed) {
+                        OFF
+                    } else {
+                        CELL
+                    };
+                    button(
+                        p,
+                        font,
+                        &format!("×{}", factor(speed)),
+                        color,
+                        Tool::Speed(speed),
+                    );
+                }
+                if !layout.shared {
+                    let on = pace.effective == Speed::Max;
+                    let color = if on { GOLD } else { CELL };
+                    button_with(p, font, &texts[8], color, Tool::Speed(Speed::Max), Value(8));
+                }
+                let toggle = if layout.map {
+                    "К персонажу"
+                } else {
+                    "Карта"
+                };
+                button(p, font, toggle, CELL, Tool::Map);
+                button(p, font, "Друзья", CELL, Tool::Friends);
+                button(p, font, "Сохранить", SEA, Tool::Save);
+                button(p, font, "В меню", CELL, Tool::Menu);
+            });
+        });
+    let mut info = layout.info.clone();
+    if pace.selected != pace.effective && pace.selected != Speed::Paused {
+        info = format!(
+            "Выбрано ×{}   ·   сейчас ×{} из-за нагрузки    {info}",
+            factor(pace.selected),
+            factor(pace.effective)
+        );
+    }
+    if !info.is_empty() {
+        commands.spawn((
+            Hud,
+            // под большими окнами: сообщение не закрывает их заголовок
+            GlobalZIndex(17),
+            BackgroundColor(INK),
+            text(font, info.trim_end(), 15., LIGHT),
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(16),
+                top: px(HEIGHT + 15.),
+                max_width: px(620),
+                padding: UiRect::axes(px(14), px(9)),
+                border_radius: BorderRadius::all(px(7)),
+                ..default()
+            },
+        ));
+    }
+    *last = Some(layout);
+}

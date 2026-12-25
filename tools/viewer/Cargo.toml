@@ -1,0 +1,31 @@
+# Проверочный просмотрщик моделей: отдельный проект, в общий workspace не входит.
+[workspace]
+
+[package]
+name = "di_viewer"
+description = "Денежная империя: проверка моделей из assets/ в Bevy и снимки-листы"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+publish = false
+
+[dependencies]
+di_game = { path = "../../crates/game" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dependencies.bevy]
+version = "0.20.1"
+default-features = false
+features = ["3d", "ui"]
+
+[lints.rust]
+unsafe_code = "deny"
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false

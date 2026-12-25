@@ -1,0 +1,35 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/game", "crates/loader"]
+# Папка tools/ — самостоятельные вспомогательные программы со своими Cargo.toml.
+exclude = ["tools"]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.97.1"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+# Отладка: свой код собирается быстро, движок и библиотеки — с оптимизацией, иначе 3D не играбельно.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+# Выпуск: для замеров и для игрока.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+# Выпуск с отладочными именами — для профилировщика.
+[profile.profiling]
+inherits = "release"
+debug = "line-tables-only"
+strip = "none"
