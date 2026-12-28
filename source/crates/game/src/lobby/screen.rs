@@ -3,13 +3,14 @@ use di_core::format::money;
 
 pub(super) mod launcher;
 
-const GOLD: Color = Color::srgb_u8(239, 193, 111);
-const IVORY: Color = Color::srgb_u8(248, 243, 228);
+pub(super) const GOLD: Color = Color::srgb_u8(239, 193, 111);
+pub(super) const IVORY: Color = Color::srgb_u8(248, 243, 228);
 const SOFT: Color = Color::srgb_u8(184, 202, 222);
-const INK: Color = Color::srgb_u8(9, 19, 33);
-const PANEL: Color = Color::srgba(0.037, 0.081, 0.138, 0.96);
-const BRASS: Color = Color::srgb_u8(164, 131, 80);
+pub(super) const INK: Color = Color::srgb_u8(9, 19, 33);
+pub(super) const PANEL: Color = Color::srgba(0.037, 0.081, 0.138, 0.96);
+pub(super) const BRASS: Color = Color::srgb_u8(164, 131, 80);
 const TILE: Color = Color::srgb_u8(22, 41, 66);
+pub(super) const ALARM: Color = Color::srgb_u8(255, 168, 144);
 
 #[derive(Component)]
 pub(super) struct Button {
@@ -17,7 +18,12 @@ pub(super) struct Button {
     pub index: usize,
 }
 
-fn label(s: impl Into<String>, font: &Handle<Font>, size: f32, color: Color) -> impl Bundle {
+pub(super) fn label(
+    s: impl Into<String>,
+    font: &Handle<Font>,
+    size: f32,
+    color: Color,
+) -> impl Bundle {
     (
         Text::new(s.into()),
         TextFont::from_font_size(size).with_font(font.clone()),
@@ -66,7 +72,7 @@ fn logo(parent: &mut ChildSpawnerCommands) {
 }
 
 pub(super) struct Layout {
-    font: Handle<Font>,
+    pub(super) font: Handle<Font>,
     next: usize,
 }
 
@@ -85,8 +91,8 @@ pub const HELP: [(&str, &str); 7] = [
         "Цепочка: ферма или шахта → завод → магазин. Магазин продаёт жителям, оптовый сбыт — городу. Дома, офисы и торговые центры приносят аренду.",
     ),
     (
-        "Работники",
-        "Платите выше средней — растут навыки и качество, ниже 60% средней — люди уходят. Отдел «Исследования» открывает технологии.",
+        "Работники и менеджеры — H",
+        "Платите выше средней — растут навыки и качество, ниже 60% средней — люди уходят. Менеджеры сами ведут закупки, цены, зарплаты и перевозки в ваших пределах.",
     ),
     (
         "Персонаж — C",
@@ -198,55 +204,47 @@ impl Layout {
                 self.button(p, home, "Назад", true);
             }
             Page::News => {
-                self.title(p, "Что нового");
-                for (name, note) in [
-                    (
-                        "Карта города",
-                        "Выберите участок, сравните условия и примерьте макет предприятия.",
-                    ),
-                    (
-                        "Банки и биржа",
-                        "Вклады, ипотека, акции и облигации влияют на капитал компании.",
-                    ),
-                    (
-                        "Темп игры",
-                        "Клавиши 1–5 меняют скорость, P ставит экономику на паузу, F5 сохраняет партию.",
-                    ),
-                ] {
-                    p.spawn(label(name, &self.font, 21., GOLD));
-                    p.spawn(label(note, &self.font, 17., IVORY));
-                }
+                self.updates(p, lobby);
                 self.button(p, home, "Назад", false);
             }
             Page::Settings => {
                 self.title(p, "Настройки");
-                for (pref, name) in lobby.draft.rows() {
-                    let action = Action::Pref(pref);
-                    match pref {
-                        // громкости — в одну строку
-                        Pref::Effects => continue,
-                        Pref::Music => {
-                            p.spawn(Node {
-                                column_gap: px(8),
-                                ..default()
-                            })
-                            .with_children(|p| {
-                                self.button(p, action, &name, false);
-                                for (pref, name) in lobby.draft.rows() {
-                                    if pref == Pref::Effects {
-                                        self.button(p, Action::Pref(pref), &name, false);
-                                    }
-                                }
-                            });
+                let mut rows = lobby.draft.rows().into_iter().peekable();
+                while let Some((pref, name)) = rows.next() {
+                    // размер окна и вторая громкость — в одну строку с предыдущим пунктом
+                    let pair =
+                        rows.next_if(|(pref, _)| matches!(pref, Pref::Resolution | Pref::Effects));
+                    p.spawn(Node {
+                        column_gap: px(8),
+                        ..default()
+                    })
+                    .with_children(|p| {
+                        self.button(p, Action::Pref(pref), &name, false);
+                        if let Some((pref, name)) = pair {
+                            self.button(p, Action::Pref(pref), &name, false);
                         }
-                        _ => self.button(p, action, &name, false),
-                    }
+                    });
                     if pref == Pref::Quality {
                         self.note(p, lobby.draft.quality.text().1);
                     }
                 }
-                self.button(p, Action::Apply, "Применить", true);
-                self.button(p, home, "Отмена", false);
+                if lobby.updates.is_some() {
+                    let on = if lobby.draft.auto_update {
+                        "Вкл."
+                    } else {
+                        "Выкл."
+                    };
+                    let name = format!("Обновлять автоматически     {on}");
+                    self.button(p, Action::Pref(Pref::AutoUpdate), &name, false);
+                }
+                p.spawn(Node {
+                    column_gap: px(8),
+                    ..default()
+                })
+                .with_children(|p| {
+                    self.button(p, Action::Apply, "Применить", true);
+                    self.button(p, home, "Отмена", false);
+                });
             }
             Page::Setup => {
                 self.title(p, "Новая игра");

@@ -66,7 +66,8 @@ struct Layout {
     /// каждый день, а строка от неё не зависит.
     speeds: [Speed; 3],
     map: bool,
-    shared: bool,
+    /// Чужая партия: скорость видна, но меняет её хозяин.
+    guest: bool,
     info: String,
     /// Цвет репутации: 0 — хорошая, 1 — средняя, 2 — плохая.
     mood: u8,
@@ -101,7 +102,8 @@ fn press(
         let pace = snapshot.pace;
         match tool {
             Tool::Pause => session.send(Command::Speed(state.toggle_pause(pace))),
-            Tool::Speed(speed) if !pace.allows(speed) => {
+            // гостю откажет хозяин: ответ виден в ленте сообщений
+            Tool::Speed(speed) if !session.is_guest() && !pace.allows(speed) => {
                 state.info = format!("Высокая нагрузка. Доступно до ×{}", factor(pace.limit));
                 cues.write(Cue::Error);
             }
@@ -195,7 +197,7 @@ fn draw(
     let layout = Layout {
         speeds: [pace.selected, pace.effective, pace.limit],
         map: map.active,
-        shared: session.is_shared(),
+        guest: session.is_guest(),
         info: state.info.clone(),
         mood: match company.affairs.reputation {
             70.0.. => 0,
@@ -278,21 +280,17 @@ fn draw(
             })
             .with_children(|p| {
                 let paused = pace.selected == Speed::Paused;
-                let (label, color) = if paused {
-                    ("Далее", GOLD)
-                } else {
-                    ("Пауза", CELL)
+                let (label, color) = match (paused, layout.guest) {
+                    (true, false) => ("Далее", GOLD),
+                    (true, true) => ("Пауза", GOLD),
+                    (false, true) => ("Пауза", OFF),
+                    (false, false) => ("Пауза", CELL),
                 };
-                if layout.shared {
-                    p.spawn(text(font, "Время общее: ×1", 14., LIGHT));
-                } else {
-                    button(p, font, label, color, Tool::Pause);
-                }
-                let speeds = Speed::LEVELS.into_iter().filter(|_| !layout.shared);
-                for speed in speeds {
+                button(p, font, label, color, Tool::Pause);
+                for speed in Speed::LEVELS {
                     let color = if speed == pace.effective {
                         GOLD
-                    } else if !pace.allows(speed) {
+                    } else if layout.guest || !pace.allows(speed) {
                         OFF
                     } else {
                         CELL
@@ -305,11 +303,12 @@ fn draw(
                         Tool::Speed(speed),
                     );
                 }
-                if !layout.shared {
-                    let on = pace.effective == Speed::Max;
-                    let color = if on { GOLD } else { CELL };
-                    button_with(p, font, &texts[8], color, Tool::Speed(Speed::Max), Value(8));
-                }
+                let color = match (pace.effective, layout.guest) {
+                    (Speed::Max, _) => GOLD,
+                    (_, true) => OFF,
+                    _ => CELL,
+                };
+                button_with(p, font, &texts[8], color, Tool::Speed(Speed::Max), Value(8));
                 let toggle = if layout.map {
                     "К персонажу"
                 } else {

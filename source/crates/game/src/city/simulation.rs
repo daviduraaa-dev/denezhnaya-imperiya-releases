@@ -10,7 +10,7 @@ use di_core::{
     Command as Action,
     clock::Speed,
     command::Location,
-    net::{Client, Host, Place, Status},
+    net::{Client, Host, Lines, Place, Status},
     save::{Slot, Store},
     simulation::{Event, Simulation, Snapshot},
 };
@@ -138,7 +138,7 @@ impl Session {
         }
     }
 
-    fn own(simulation: Simulation) -> Self {
+    pub fn own(simulation: Simulation) -> Self {
         Self::new(Party::Own {
             host: None,
             simulation,
@@ -178,7 +178,7 @@ impl Session {
         self.guest().is_some()
     }
 
-    /// Время общее с другими игроками: паузы и скоростей нет.
+    /// Время общее с другими игроками: его скорость задаёт хозяин.
     pub fn is_shared(&self) -> bool {
         self.is_guest() || self.host().is_some()
     }
@@ -196,7 +196,8 @@ impl Session {
             return Err("Это партия другого игрока".into());
         };
         if host.is_none() {
-            let bind = if local_only() {
+            // тесты всю сеть не слушают
+            let bind = if local_only() || cfg!(test) {
                 Ipv4Addr::LOCALHOST
             } else {
                 Ipv4Addr::UNSPECIFIED
@@ -211,6 +212,26 @@ impl Session {
     pub fn close(&mut self) {
         if let Party::Own { host, .. } = &mut self.party {
             *host = None;
+        }
+    }
+
+    /// Строки чата, если партия общая.
+    pub fn chat(&self) -> Option<Lines> {
+        match &self.party {
+            Party::Own { host, .. } => host.as_ref().map(Host::chat),
+            Party::Guest(client) => Some(client.chat()),
+        }
+    }
+
+    /// Почему хозяин не принял сообщение гостя.
+    pub fn refusal(&self) -> Option<String> {
+        self.guest()?.refusal()
+    }
+
+    pub fn say(&self, text: &str) -> Result<(), String> {
+        match &self.party {
+            Party::Own { host, .. } => host.as_ref().ok_or("Партия закрыта")?.say(text),
+            Party::Guest(client) => client.say(text),
         }
     }
 
@@ -344,8 +365,14 @@ fn poll(
             // долгие кадры замедляют дни; но хозяин, свернувший игру, не должен тормозить друзей
             let hidden = host.is_some() && !window.focused;
             // а кадры экрана загрузки ничего не говорят о скорости игры
-            let skip = hidden || *stage.get() == CityStage::Loading;
-            simulation.frame(if skip { Duration::ZERO } else { time.delta() });
+            simulation.frame(if *stage.get() == CityStage::Loading {
+                Duration::ZERO
+            } else if hidden {
+                // кадр без опоздания: «Максимум» и потолок скорости растут и без окна
+                Duration::from_micros(1)
+            } else {
+                time.delta()
+            });
         }
         Party::Guest(client) => {
             const LOST: &str = "Связь с хозяином пропала. Подключаемся снова…";
@@ -441,7 +468,8 @@ fn input(
     let Some(snapshot) = &current.0 else {
         return;
     };
-    if keys.just_pressed(KeyCode::KeyP) && !session.is_shared() {
+    // гостю на команды скорости отказывает хозяин: ответ виден в ленте сообщений
+    if keys.just_pressed(KeyCode::KeyP) {
         session.send(Action::Speed(state.toggle_pause(snapshot.pace)));
     }
     let digits = [
@@ -454,7 +482,7 @@ fn input(
     ];
     let speeds = Speed::LEVELS.into_iter().chain([Speed::Max]);
     for (key, speed) in digits.into_iter().zip(speeds) {
-        if keys.just_pressed(key) && !session.is_shared() {
+        if keys.just_pressed(key) {
             session.send(Action::Speed(speed));
         }
     }

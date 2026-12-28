@@ -7,11 +7,13 @@
 //!
 //! Потоки сети ждут сокеты и сжимают снимки; ни кадр, ни расчёт дня их не ждут.
 
+mod chat;
 mod client;
 pub mod discovery;
 mod host;
 mod parts;
 
+pub use chat::{CHAT_LINES, CHAT_TEXT, ChatLine, Lines};
 pub use client::{Client, Status};
 pub use discovery::{Found, discover};
 pub use host::Host;
@@ -28,7 +30,8 @@ use crate::finance::Reply;
 use crate::{Building, CityId, Command, CompanyId, Product, UnitKind};
 
 /// Меняется при любой несовместимой правке сообщений.
-const PROTOCOL: u32 = 1;
+/// 2 — чат и скорость времени, которую задаёт хозяин.
+const PROTOCOL: u32 = 2;
 /// Хозяин занимает первый свободный порт из этого ряда, один номер для TCP и UDP.
 pub const PORTS: std::ops::Range<u16> = 47_820..47_828;
 /// Игроков в игре одновременно, вместе с хозяином.
@@ -61,6 +64,7 @@ enum ToHost {
     Command(Command),
     Place(Place),
     Pulse,
+    Chat(String),
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -72,6 +76,10 @@ enum ToClient {
     Places(Vec<(CompanyId, Place)>),
     Pulse,
     Closed(String),
+    /// Новые строки чата; вошедшему — недавняя история.
+    Chat(Vec<ChatLine>),
+    /// Сообщение не принято: причина.
+    ChatRefused(String),
 }
 
 /// Чем занят персонаж другого игрока.
@@ -103,6 +111,7 @@ impl Place {
 /// Отпечаток версии: другой состав товаров, зданий или формат партии — другая игра.
 static FINGERPRINT: LazyLock<u32> = LazyLock::new(|| {
     let data = (
+        PROTOCOL,
         crate::save::VERSION,
         env!("CARGO_PKG_VERSION"),
         Product::ALL,
@@ -116,13 +125,16 @@ static FINGERPRINT: LazyLock<u32> = LazyLock::new(|| {
     crc32fast::hash(format!("{data:?}").as_bytes())
 });
 
+/// Управляющие и невидимые знаки, в том числе меняющие направление письма.
+fn hidden(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
+}
+
 /// Имя игрока: 1–20 видимых знаков.
 pub fn check_nickname(name: &str) -> Result<String, String> {
     let name = name.trim();
-    let hidden = |c: char| {
-        c.is_control()
-            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
-    };
     match name.chars().count() {
         0 => Err("Введите имя игрока".into()),
         1..=20 if !name.chars().any(hidden) => Ok(name.into()),

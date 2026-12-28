@@ -25,6 +25,7 @@ pub mod economy;
 pub mod finance;
 pub mod format;
 pub mod journal;
+pub mod managers;
 pub mod market;
 pub mod net;
 pub mod noise;

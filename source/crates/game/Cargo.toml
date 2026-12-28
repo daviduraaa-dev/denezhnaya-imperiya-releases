@@ -18,6 +18,8 @@ path = "src/launcher.rs"
 
 [dependencies]
 di_core = { path = "../core" }
+# Обновление из лаунчера.
+di_loader = { path = "../loader" }
 # Модели читаются своим кодом в фоне: из них сразу собираются меши кусков города.
 gltf = { version = "1.4", default-features = false, features = ["names", "utils"] }
 # Сжатие файла горожан; та же версия уже нужна Bevy.

@@ -156,7 +156,7 @@ impl Clock {
     }
 
     /// Выбрать скорость, даже если по нагрузке она сейчас недоступна: действует потолок.
-    pub(crate) fn force(&mut self, speed: Speed) {
+    fn force(&mut self, speed: Speed) {
         self.pace.selected = speed;
         self.settle();
     }

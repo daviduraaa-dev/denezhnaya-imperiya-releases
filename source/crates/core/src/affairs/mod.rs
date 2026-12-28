@@ -1,8 +1,8 @@
 //! Ивенты и репутация: происшествия компаний с выбором ответа, новости городов и государства.
 //!
 //! [`World::affairs_day`] бросает один жребий на компанию в день, шанс не накапливается. Ивент ждёт
-//! ответа [`DEADLINE`] дней, потом выбор делается случайно. Мелкие ивенты могут решать менеджеры:
-//! сразу и удачно, крупные ([`EventDef::major`]) остаются игроку. Тексты и числа — в [`EventDef`],
+//! ответа [`DEADLINE`] дней, потом выбор делается случайно. Мелкие ивенты может решать управляющий
+//! делами ([`crate::managers`]): сразу и удачно, крупные ([`EventDef::major`]) остаются игроку. Тексты и числа — в [`EventDef`],
 //! действующие меры городов и государства — [`Campaign`].
 
 mod campaigns;
@@ -18,6 +18,7 @@ use crate::country::{CityId, Country};
 use crate::economy::{Purpose, World};
 use crate::finance::Reply;
 use crate::format::money;
+use crate::managers::Role;
 use crate::random::Random;
 
 pub use campaigns::{Campaign, CampaignDef, CampaignKind, Effect, capital};
@@ -43,8 +44,6 @@ const GENERAL_SHARE: f64 = 0.2;
 const BAD_SHARE: f64 = 2.0 / 3.0;
 /// Столько дней ивент старается не повторяться.
 const REPEAT: u32 = 90;
-/// Месячная зарплата менеджеров, доля обычного месячного дохода.
-pub const MANAGERS_SHARE: f64 = 0.01;
 /// Сколько решённых ивентов помнит компания.
 const MAX_LOG: usize = 40;
 
@@ -142,9 +141,6 @@ pub struct Affairs {
     /// Решённые, от старых к новым.
     pub log: Vec<Resolved>,
     next: u32,
-    /// Наняты ли менеджеры. Записывается отдельно: в прежних партиях их нет.
-    #[serde(skip)]
-    pub managers: bool,
 }
 
 impl Default for Affairs {
@@ -154,7 +150,6 @@ impl Default for Affairs {
             open: Vec::new(),
             log: Vec::new(),
             next: 1,
-            managers: false,
         }
     }
 }
@@ -308,9 +303,9 @@ impl World {
             if let Some(open) = open.filter(|_| self.is_bot(id)) {
                 self.decide_for(id, open, &mut random);
             }
-            let company = &mut self.companies[id.index()];
-            if company.affairs.managers {
-                company.spend(company.managers_pay() / 30.0);
+            self.pay_managers(id);
+            let managers = &self.companies[id.index()].managers;
+            if managers.get(Role::Affairs).is_some_and(|m| m.working) {
                 self.manage(id);
             }
         }
@@ -400,44 +395,29 @@ impl World {
         let _ = self.resolve(id, open, choice, By::Chance);
     }
 
-    /// Нанять менеджеров или уволить. За наём сразу платится месячная зарплата, иначе их нанимали бы
-    /// на минуту. Мелкие ивенты, которые уже ждут ответа, решаются сразу.
-    pub fn set_managers(&mut self, id: CompanyId, hired: bool) -> Reply {
-        let company = &mut self.companies[id.index()];
-        if company.affairs.managers == hired {
-            let state = if hired {
-                "уже наняты"
-            } else {
-                "не наняты"
-            };
-            return Err(format!("Менеджеры {state}"));
-        }
-        let fee = company.managers_pay();
-        if hired && company.cash < fee {
-            return Err(format!("Не хватает денег, нужно {}", money(fee)));
-        }
-        company.affairs.managers = hired;
-        if !hired {
-            return Ok("Менеджеры уволены, все ивенты снова решаете вы".into());
-        }
-        company.spend(fee);
-        self.manage(id);
-        Ok("Менеджеры наняты и берут мелкие ивенты на себя".into())
-    }
-
-    /// Менеджеры отвечают на все мелкие ивенты, исход у них всегда удачный.
-    fn manage(&mut self, id: CompanyId) {
+    /// Управляющий делами отвечает на мелкие ивенты, исход у него всегда удачный. Ответ, который увёл
+    /// бы счёт ниже предела игрока, он не выбирает; нет другого — ивент ждёт игрока.
+    pub(crate) fn manage(&mut self, id: CompanyId) {
         let open = self.companies[id.index()].affairs.open.clone();
         for open in open.iter().filter(|o| !o.event.def().major()) {
             let company = &self.companies[id.index()];
-            let (cash, room) = (company.cash, MAX_REPUTATION - company.affairs.reputation);
+            let (spare, room) = (company.spare(), MAX_REPUTATION - company.affairs.reputation);
             let def = open.event.def();
-            let fits = |c: &Choice| c.cost <= 0.0 || open.share(c.cost) <= cash;
+            let fits = |c: &Choice| {
+                let price = open.share(c.cost) - open.share(c.outcome(true).money).min(0.0);
+                price <= 0.0 || price <= spare
+            };
             let Some(choice) = def.best(room, fits) else {
                 continue;
             };
             if let Ok(text) = self.resolve(id, open.id, choice, By::Managers) {
-                self.companies[id.index()].notify(format!("Менеджеры: «{}». {text}", def.name));
+                let company = &mut self.companies[id.index()];
+                company.notify(format!(
+                    "{}: «{}». {text}",
+                    Role::Affairs.def().name,
+                    def.name
+                ));
+                company.managers.count(Role::Affairs);
             }
         }
     }
@@ -504,13 +484,8 @@ impl World {
 }
 
 impl Company {
-    /// Зарплата менеджеров в месяц, $.
-    pub fn managers_pay(&self) -> f64 {
-        self.usual_turnover() * MANAGERS_SHARE
-    }
-
     /// Средний доход за последние месяцы, не меньше [`MIN_TURNOVER`].
-    fn usual_turnover(&self) -> f64 {
+    pub(crate) fn usual_turnover(&self) -> f64 {
         let last = &self.months[self.months.len().saturating_sub(MONTHS)..];
         let sum = last.iter().fold(0.0, |sum, m| sum + m.turnover.revenue);
         let mean = if last.is_empty() {

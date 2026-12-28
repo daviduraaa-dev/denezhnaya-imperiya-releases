@@ -42,6 +42,9 @@ struct Shared {
     country: Arc<Country>,
     latest: Mutex<Option<Arc<Snapshot>>>,
     places: Mutex<Vec<(CompanyId, Place)>>,
+    chat: Mutex<Lines>,
+    /// Почему хозяин не принял последнее сообщение.
+    refused: Mutex<Option<String>>,
     status: Mutex<Status>,
     /// Куда писать сообщения хозяину, пока есть связь.
     out: Mutex<Option<SyncSender<ToHost>>>,
@@ -121,6 +124,8 @@ impl Client {
             country,
             latest: Mutex::default(),
             places: Mutex::default(),
+            chat: Mutex::default(),
+            refused: Mutex::default(),
             status: Mutex::default(),
             out: Mutex::default(),
             stream: Mutex::default(),
@@ -165,6 +170,22 @@ impl Client {
     /// Где свой персонаж. Потерянная точка не беда: скоро будет следующая.
     pub fn place(&self, place: Place) {
         let _ = self.post(ToHost::Place(place));
+    }
+
+    /// Последние строки чата.
+    pub fn chat(&self) -> Lines {
+        self.shared.chat.lock().unwrap().clone()
+    }
+
+    /// Отказ хозяина принять сообщение; забирается один раз.
+    pub fn refusal(&self) -> Option<String> {
+        self.shared.refused.lock().unwrap().take()
+    }
+
+    /// Сообщение всем. Отказ хозяина приходит позже: [`Self::refusal`].
+    pub fn say(&self, text: &str) -> Result<(), String> {
+        let text = text.chars().take(CHAT_TEXT).collect();
+        self.post(ToHost::Chat(text))
     }
 
     pub fn send(&self, action: Command) -> Result<(), String> {
@@ -307,6 +328,11 @@ impl Shared {
                     *self.places.lock().unwrap() = list;
                 }
                 ToClient::Pulse => {}
+                ToClient::Chat(new) => chat::receive(&self.chat, new),
+                ToClient::ChatRefused(reason) => {
+                    let reason = chat::cut(&reason, CHAT_TEXT);
+                    *self.refused.lock().unwrap() = Some(reason);
+                }
                 ToClient::Closed(reason) => return Err(End::Final(reason)),
             }
         }

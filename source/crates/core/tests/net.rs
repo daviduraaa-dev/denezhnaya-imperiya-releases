@@ -320,14 +320,6 @@ fn friends_play_one_game_leave_and_return() {
         (first.plot == plot(1)).then_some(())
     });
 
-    // время общее: ни пауза, ни ускорение не проходят, дни идут
-    bob.send(Command::Speed(Speed::Paused)).unwrap();
-    assert!(reply(&bob).is_err());
-    sim.send(Command::Speed(Speed::Paused)).unwrap();
-    let day = seen(&bob).world.cities.day;
-    wait("следующий день", || {
-        (seen(&bob).world.cities.day > day).then_some(())
-    });
     // настройки экрана у каждого свои
     bob.send(Command::Vsync(false)).unwrap();
     reply(&bob).unwrap();
@@ -372,10 +364,6 @@ fn friends_play_one_game_leave_and_return() {
     wait("компания друга ждёт", || {
         away().then_some(())
     });
-    sim.send(Command::Speed(Speed::Paused)).unwrap();
-    wait("пауза снова доступна", || {
-        (sim.snapshot()?.game.speed == Speed::Paused).then_some(())
-    });
     drop(sim);
 
     // партия с компаниями обоих открывается, друг возвращается в свою
@@ -388,6 +376,169 @@ fn friends_play_one_game_leave_and_return() {
     assert_eq!(game.company().buildings[0].plot, plot(0));
     assert_eq!(game.world.companies[0].buildings[0].plot, plot(1));
     drop((bob, host, sim));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn only_the_host_sets_the_speed() {
+    let _ports = ports();
+    let (store, dir) = store("speed");
+    let sim = Simulation::start(MAP.clone(), store, Slot::FIRST, None).unwrap();
+    wait("партия", || sim.snapshot());
+    // открытие партии скорость не меняет
+    sim.send(Command::Speed(Speed::Double)).unwrap();
+    let host = Host::open(&sim, "Алиса", LOCAL).unwrap();
+    let bob = connect(&host, "Боб", BOB, host.code());
+    let pace = |c: &Client| wait("снимок", || c.snapshot()).pace;
+    seen(&bob);
+    assert_eq!(pace(&bob).selected, Speed::Double);
+    let all = Speed::LEVELS.into_iter().chain([Speed::Max]);
+    for speed in all.chain([Speed::Paused, Speed::Octuple]) {
+        sim.send(Command::Speed(speed)).unwrap();
+        wait("скорость у друга", || {
+            (pace(&bob).selected == speed).then_some(())
+        });
+        // друг ни ускорить, ни остановить время не может
+        for other in [Speed::Paused, Speed::Normal, Speed::Max] {
+            bob.send(Command::Speed(other)).unwrap();
+            assert!(reply(&bob).unwrap_err().contains("только хозяин"));
+        }
+        assert_eq!(sim.snapshot().unwrap().pace.selected, speed);
+    }
+
+    // ×8: свёрнутое окно хозяина (кадры не в счёт) время не замедляет, друг не отстаёт
+    let day = |g: &Game| g.world.cities.day;
+    let (start, first) = (Instant::now(), day(&seen(&bob)));
+    while start.elapsed() < Duration::from_secs(3) {
+        sim.frame(Duration::ZERO);
+        std::thread::sleep(Duration::from_millis(100));
+        let late = day(&sim.snapshot().unwrap().game).saturating_sub(day(&seen(&bob)));
+        assert!(late <= 3, "друг отстал на {late}");
+    }
+    assert_eq!(sim.snapshot().unwrap().pace.effective, Speed::Octuple);
+    assert!(day(&seen(&bob)) >= first + 5);
+
+    // пауза: дни стоят у обоих, но строить можно, и вошедший снова видит паузу
+    sim.send(Command::Speed(Speed::Paused)).unwrap();
+    wait("пауза", || {
+        (pace(&bob).effective == Speed::Paused).then_some(())
+    });
+    let stopped = day(&seen(&bob));
+    bob.send(store_at(0)).unwrap();
+    reply(&bob).unwrap();
+    assert_eq!(seen(&bob).company().buildings.len(), 1);
+    drop(bob);
+    let bob = connect(&host, "Боб", BOB, host.code());
+    assert_eq!(seen(&bob).company().buildings.len(), 1);
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(pace(&bob).selected, Speed::Paused);
+    assert_eq!(day(&seen(&bob)), stopped);
+    assert_eq!(day(&sim.snapshot().unwrap().game), stopped);
+    sim.send(Command::Speed(Speed::Quadruple)).unwrap();
+    wait("время пошло", || {
+        (day(&seen(&bob)) > stopped).then_some(())
+    });
+    drop((bob, host, sim));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn three_players_chat() {
+    let _ports = ports();
+    let (store, dir) = store("chat");
+    let sim = Simulation::start(MAP.clone(), store, Slot::FIRST, None).unwrap();
+    wait("партия", || sim.snapshot());
+    let host = Host::open(&sim, "Алиса", LOCAL).unwrap();
+    // имя автора — как записано в партии, а не как набрано при входе
+    drop(seen(&connect(&host, "Боб", BOB, host.code())));
+    wait("Боб вышел", || (host.guests() == 0).then_some(()));
+    let bob = connect(&host, "БОБ", BOB, host.code());
+    let vera = connect(&host, "Вера", [9; 16], host.code());
+    let (b, v) = (seen(&bob).player, seen(&vera).player);
+    let show = |lines: &net::Lines| -> Vec<String> {
+        let line = |l: &net::ChatLine| match &l.author {
+            Some((_, name)) => format!("{name}: {}", l.text),
+            None => l.text.clone(),
+        };
+        lines.iter().map(line).collect()
+    };
+    let until = |what: &str, lines: &dyn Fn() -> net::Lines| {
+        wait(what, || {
+            let all = show(&lines());
+            (all.last().is_some_and(|l| l == what)).then_some(all)
+        })
+    };
+
+    host.say("Привет, друзья! Ёж").unwrap();
+    until("Алиса: Привет, друзья! Ёж", &|| {
+        bob.chat()
+    });
+    bob.say("\u{202e}Боб\nтут\u{7}").unwrap();
+    until("Боб: Боб тут", &|| vera.chat());
+    vera.say("И я").unwrap();
+    for lines in [&(|| host.chat()) as &dyn Fn() -> _, &|| bob.chat(), &|| {
+        vera.chat()
+    }] {
+        let all = until("Вера: И я", lines);
+        let said = ["Алиса: Привет, друзья! Ёж", "Боб: Боб тут", "Вера: И я"];
+        assert_eq!(all[all.len() - 3..], said);
+        for joined in [
+            "Боб теперь в игре",
+            "Боб больше не в игре",
+            "Вера теперь в игре",
+        ] {
+            assert!(all.iter().any(|l| l == joined), "{joined}: {all:?}");
+        }
+    }
+    assert_eq!(host.chat().last().unwrap().author, Some((v, "Вера".into())));
+
+    // поток сообщений: принимается только запас, отказ видит один отправитель
+    for i in 0..30 {
+        let _ = vera.say(&format!("флуд {i}"));
+    }
+    wait("отказ", || {
+        vera.refusal().filter(|r| r.starts_with("Слишком часто"))
+    });
+    vera.send(Command::Prospect).unwrap();
+    let _ = reply(&vera);
+    let flood = |lines: &net::Lines| show(lines).iter().filter(|l| l.contains("флуд")).count();
+    assert!((3..8).contains(&flood(&host.chat())));
+    assert!(!show(&host.chat()).iter().any(|l| l.contains("Слишком")));
+
+    // заглушённый не пишет и после возвращения, остальные пишут
+    host.mute(b, true);
+    assert!(host.is_muted(b));
+    until("Хозяин отключил чат игроку Боб", &|| bob.chat());
+    let refused = |client: &Client| {
+        let reason = wait("отказ", || client.refusal());
+        assert_eq!(reason, "Хозяин отключил вам чат");
+    };
+    bob.say("слышно?").unwrap();
+    refused(&bob);
+    drop(bob);
+    until("Боб больше не в игре", &|| vera.chat());
+    let bob = connect(&host, "Боб", BOB, host.code());
+    // история пришла вместе с возвращением
+    let history = until("Боб теперь в игре", &|| bob.chat());
+    assert!(history.iter().any(|l| l == "Боб: Боб тут"), "{history:?}");
+    assert!(!history.iter().any(|l| l.contains("слышно")));
+    bob.say("а так?").unwrap();
+    refused(&bob);
+    // другое имя с тем же ключом не помогает
+    drop(bob);
+    let bob = connect(&host, "Борис", BOB, host.code());
+    seen(&bob);
+    bob.say("это не я").unwrap();
+    refused(&bob);
+    host.mute(b, false);
+    bob.say("спасибо").unwrap();
+    until("Борис: спасибо", &|| vera.chat());
+
+    // закрытая и снова открытая партия начинает чат заново
+    drop(host);
+    let host = Host::open(&sim, "Алиса", LOCAL).unwrap();
+    assert!(host.chat().is_empty());
+    drop((bob, vera, host, sim));
     std::fs::remove_dir_all(dir).unwrap();
 }
 

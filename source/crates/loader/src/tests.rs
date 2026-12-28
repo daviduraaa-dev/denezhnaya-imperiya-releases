@@ -1,8 +1,12 @@
 use super::*;
+use crate::own;
 use std::{
     io::{BufRead, BufReader, Cursor},
     net::TcpListener,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     thread,
 };
 use zip::{ZipWriter, write::SimpleFileOptions};
@@ -58,7 +62,11 @@ impl Folder {
         assert_eq!(self.text(LAUNCHER), "old launcher");
         assert_eq!(self.text(CATALOG), "old");
         assert_eq!(self.text("assets/dropped.txt"), "old");
-        assert!(!self.0.join(WORK).exists(), "остался мусор обновления");
+        // От неудачи остаться может только скачанный архив.
+        for entry in fs::read_dir(self.0.join(WORK)).into_iter().flatten() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            assert!(name.ends_with(".zip"), "остался мусор обновления: {name}");
+        }
     }
 }
 
@@ -135,9 +143,46 @@ fn serve(size: usize, body: Vec<u8>) -> Site {
     Site::parse(&format!("http://127.0.0.1:{port}/files/")).unwrap()
 }
 
+/// Сервер с файлами выпуска. `resume` — умеет ли продолжать. Второй ответ — с каких мест просили.
+fn publish(files: Vec<(&'static str, Vec<u8>)>, resume: bool) -> (Site, Arc<Mutex<Vec<usize>>>) {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let log = asked.clone();
+    thread::spawn(move || {
+        for stream in server.incoming() {
+            let mut stream = stream.unwrap();
+            let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+            let path = lines.next().unwrap().unwrap();
+            let mut from = 0;
+            for line in lines.map(Result::unwrap).take_while(|l| !l.is_empty()) {
+                if let Some(range) = line.strip_prefix("Range: bytes=") {
+                    from = range.trim_end_matches('-').parse().unwrap();
+                }
+            }
+            log.lock().unwrap().push(from);
+            let file = files.iter().find(|(name, _)| path.contains(name));
+            let (status, body) = match file {
+                None => ("404 Not Found", &[][..]),
+                Some((_, data)) if from > data.len() => ("416 Range Not Satisfiable", &data[..0]),
+                Some((_, data)) if from > 0 && resume => ("206 Partial Content", &data[from..]),
+                Some((_, data)) => ("200 OK", &data[..]),
+            };
+            let size = body.len();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n"
+            );
+            let _ = stream.write_all(body);
+        }
+    });
+    let site = Site::parse(&format!("http://127.0.0.1:{port}/files/")).unwrap();
+    (site, asked)
+}
+
 fn run(folder: &Folder, archive: Vec<u8>, release: &Release) -> Result<(), String> {
     let site = serve(archive.len(), archive);
-    update(&folder.0, &site, release, &mut |_| {})
+    update(&folder.0, &site, release, &mut |_| true)
 }
 
 #[test]
@@ -267,7 +312,7 @@ fn wrong_hash_wrong_size_and_broken_link_change_nothing() {
     folder.assert_old_version();
 
     let site = serve(good.len(), good[..good.len() / 2].to_vec());
-    let error = update(&folder.0, &site, &release, &mut |_| {}).unwrap_err();
+    let error = update(&folder.0, &site, &release, &mut |_| true).unwrap_err();
     assert_eq!(error, BROKEN);
     folder.assert_old_version();
 }
@@ -312,7 +357,7 @@ fn running_game_and_second_loader_are_reported() {
 
     let other = lock(&folder.0).unwrap();
     let error = run(&folder, archive, &release).unwrap_err();
-    assert!(error.contains("другой загрузчик"), "{error}");
+    assert!(error.contains("в другом окне"), "{error}");
     drop(other);
     folder.assert_old_version();
 }
@@ -354,4 +399,121 @@ fn interrupted_swap_is_repaired_on_next_start() {
     repair(&folder.0).unwrap();
     let _ = fs::remove_dir_all(folder.0.join(WORK));
     folder.assert_old_version();
+}
+
+#[test]
+fn broken_download_goes_on_from_the_same_place() {
+    let good = new_game();
+    let release = release(&good);
+    let half = good.len() / 2;
+    for resume in [true, false] {
+        let folder = Folder::with_game();
+        let site = serve(good.len(), good[..half].to_vec());
+        update(&folder.0, &site, &release, &mut |_| true).unwrap_err();
+        folder.assert_old_version();
+
+        let (site, asked) = publish(vec![(ARCHIVE, good.clone())], resume);
+        let mut first = None;
+        update(&folder.0, &site, &release, &mut |stage| {
+            first.get_or_insert(stage);
+            true
+        })
+        .unwrap();
+        // Сервер, который продолжать не умеет, присылает всё сначала.
+        let from = if resume { half as u64 } else { 0 };
+        assert_eq!(first, Some(Stage::Download(from)));
+        assert_eq!(*asked.lock().unwrap(), [half]);
+        assert_eq!(installed(&folder.0), Some([0, 10, 0, 0]));
+        folder.assert_players_files();
+        assert!(!folder.0.join(WORK).exists());
+    }
+}
+
+/// Испорченный кусок выбрасывается, иначе повтор ошибался бы вечно.
+#[test]
+fn spoiled_part_is_dropped() {
+    let folder = Folder::with_game();
+    let good = new_game();
+    let release = release(&good);
+    let part = format!("{WORK}/{}.zip", hex(&release.sha256));
+    folder.put(&part, b"garbage");
+    let (site, _) = publish(vec![(ARCHIVE, good)], true);
+    update(&folder.0, &site, &release, &mut |_| true).unwrap_err();
+    folder.assert_old_version();
+    assert!(!folder.0.join(&part).exists());
+    update(&folder.0, &site, &release, &mut |_| true).unwrap();
+    folder.assert_players_files();
+}
+
+#[test]
+fn player_can_stop_before_the_swap() {
+    let good = new_game();
+    let release = release(&good);
+    for last in [Stage::Download(0), Stage::Unpack(0.), Stage::Swap] {
+        let folder = Folder::with_game();
+        let (site, _) = publish(vec![(ARCHIVE, good.clone())], true);
+        let error = update(&folder.0, &site, &release, &mut |stage| stage != last).unwrap_err();
+        assert_eq!(error, CANCELLED);
+        folder.assert_old_version();
+        let part = format!("{WORK}/{}.zip", hex(&release.sha256));
+        assert!(folder.0.join(part).exists(), "скачанное пропало");
+    }
+}
+
+#[test]
+fn tidy_keeps_the_part_and_an_unfinished_swap() {
+    let folder = Folder::with_game();
+    folder.put(".update/trash/x", b"old");
+    folder.put(".update/new/x", b"new");
+    folder.put(".update/part.zip", b"part");
+    tidy(&folder.0);
+    folder.assert_old_version();
+    assert_eq!(folder.text(".update/part.zip"), "part");
+    folder.put(".update/old/x", b"old");
+    tidy(&folder.0);
+    assert_eq!(folder.text(".update/old/x"), "old");
+}
+
+#[test]
+fn changes_belong_to_their_version() {
+    let text = "\u{feff}0.3.0\r\n\r\nМенеджеры\r\nЧат\u{7}\r\n";
+    let list = vec!["Менеджеры".to_string(), "Чат".into()];
+    assert_eq!(parse_changes(text), Some(([0, 3, 0, 0], list.clone())));
+    let (site, _) = publish(vec![(CHANGES, text.into())], true);
+    assert_eq!(changes(&site, [0, 3, 0, 0]), list);
+    assert!(changes(&site, [0, 4, 0, 0]).is_empty());
+    let (site, _) = publish(Vec::new(), true);
+    assert!(changes(&site, [0, 3, 0, 0]).is_empty());
+}
+
+#[test]
+fn loader_replaces_itself_only_with_a_newer_checked_one() {
+    const FILE: &str = "denezhnaya-imperiya-loader.exe";
+    let folder = Folder::new();
+    let own_exe = folder.0.join("Мой загрузчик.exe");
+    let old = exe([1, 1, 0, 0]);
+    let new = exe([1, 2, 0, 0]);
+    let line = |version: &str, data: &[u8]| {
+        format!("{version} {} {}", data.len(), hex(&sha256(data))).into_bytes()
+    };
+    let renew = |line: Vec<u8>, data: &[u8]| {
+        fs::write(&own_exe, &old).unwrap();
+        let (site, _) = publish(vec![("loader.txt", line), (FILE, data.to_vec())], true);
+        let result = own::renew(&own_exe, &site, || {});
+        let names = fs::read_dir(&folder.0).unwrap().count();
+        (result, fs::read(&own_exe).unwrap(), names)
+    };
+    // та же версия, чужая сумма, версия внутри не та
+    assert_eq!(
+        renew(line("1.1.0", &old), &old),
+        (Ok(false), old.clone(), 1)
+    );
+    let (result, now, files) = renew(line("1.2.0", &new), &old);
+    assert!(result.is_err() && now == old && files == 1);
+    let (result, now, files) = renew(line("1.3.0", &new), &new);
+    assert!(result.is_err() && now == old && files == 1);
+    // прежний ждёт рядом, пока его не уберёт новый
+    assert_eq!(renew(line("1.2.0", &new), &new), (Ok(true), new.clone(), 2));
+    own::tidy(&own_exe);
+    assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 1);
 }

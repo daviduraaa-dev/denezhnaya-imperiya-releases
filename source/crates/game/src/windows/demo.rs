@@ -5,6 +5,7 @@
 //! партия из `cargo run -p di_core --example event_save -- папка` и `--saves папка`.
 //! `--demo-accounts` — вклады, кредиты и свой банк, партия из примера `bank_save`.
 //! `--demo-business` — окно «Бизнес»: цепочка «пшеница → мука → хлеб → магазин» руками и жилой дом.
+//! `--demo-managers` — окно «Менеджеры», партия из примера `managers_save`.
 //! `--demo-film` — игра для ролика (`film.rs`), партия из примера `event_save`.
 //! `--demo-prospect` — разведка и слой «Недра», партия из примера `prospect_save`.
 //! Партия пишется во временную папку, если не задан `--saves`.
@@ -24,6 +25,7 @@ use di_core::{
     Building, CityId, Command, Game, Product, UnitKind,
     clock::Speed,
     finance::{Npc, Stock},
+    managers::{Limit, Role},
     rules,
 };
 
@@ -59,6 +61,8 @@ impl Plugin for DemoPlugin {
             app.insert_resource(Script(PROSPECT));
         } else if std::env::args().any(|a| a == "--demo-events") {
             app.insert_resource(Script(EVENTS));
+        } else if std::env::args().any(|a| a == "--demo-managers") {
+            app.insert_resource(Script(MANAGERS));
         } else if std::env::args().any(|a| a == "--demo-film") {
             app.insert_resource(Script(FILM));
         } else {
@@ -688,11 +692,12 @@ const EVENTS: &[Step] = {
         Shot("9-closed"),
         Key(KeyCode::Escape),
         Key(KeyCode::KeyN),
-        Click("Нанять менеджеров"),
-        Until("менеджеры наняты", |g, _| {
-            g.company().affairs.managers
+        Click("Открыть окно «Менеджеры»"),
+        Click("Нанять"),
+        Until("управляющий делами нанят", |g, _| {
+            hired(g, Role::Affairs)
         }),
-        See("Уволить менеджеров"),
+        See("Работает с "),
         Shot("9-managers"),
         Key(KeyCode::Escape),
         // у персонажа: окно закрывают Esc и карта
@@ -709,6 +714,109 @@ const EVENTS: &[Step] = {
         Shot("11-map"),
     ]
 };
+
+/// Менеджеры: наём, пределы, журнал, увольнение, нехватка денег.
+const MANAGERS: &[Step] = {
+    use Step::*;
+    &[
+        See("Нанять управляющего делами"),
+        City,
+        Shot("0-event"),
+        Click("Решить позже"),
+        Key(KeyCode::KeyH),
+        See("не нанят"),
+        Shot("1-empty"),
+        Click("Нанять"),
+        Until("управляющий делами нанят", |g, _| {
+            hired(g, Role::Affairs)
+        }),
+        Click("Закупщик"),
+        See("Качество товара не ниже"),
+        Pick("Нанять"),
+        Until(
+            "закупщик нанят и сразу сменил поставщиков",
+            |g, _| log(g, Role::Buyer) > 0,
+        ),
+        See("Работает с "),
+        Shot("2-buyer"),
+        Click("Менеджер по ценам"),
+        // поля считаются слева направо: общий предел, потолок цены, наценка
+        Field(2),
+        Type("35"),
+        Key(KeyCode::Enter),
+        Until("наценка 35%", |g, _| {
+            g.company().managers.limit(Limit::Markup) == 35.0
+        }),
+        Pick("300%"),
+        Until("потолок цены 300%", |g, _| {
+            g.company().managers.limit(Limit::PriceCap) == 300.0
+        }),
+        Pick("Нанять"),
+        Until("менеджер по ценам нанят", |g, _| {
+            hired(g, Role::Prices)
+        }),
+        Click("Кадровик"),
+        // первые «120%» — обычная зарплата
+        Pick("120%"),
+        Until("обычная зарплата 120%", |g, _| {
+            g.company().managers.limit(Limit::SalaryFrom) == 120.0
+        }),
+        Pick("Нанять"),
+        Until("кадровик нанят", |g, _| hired(g, Role::Staff)),
+        Click("Логист"),
+        Pick("Нанять"),
+        Until("логист нанят", |g, _| hired(g, Role::Logistics)),
+        Speed(di_core::clock::Speed::Octuple),
+        Until("цены и зарплаты меняются", |g, _| {
+            log(g, Role::Staff) > 0 && log(g, Role::Prices) > 3
+        }),
+        Speed(di_core::clock::Speed::Paused),
+        Shot("3-team"),
+        Click("Менеджер по ценам"),
+        Shot("4-journal"),
+        Click("Дальше"),
+        Shot("5-next-page"),
+        // запись журнала открывает отдел
+        Click("Открыть"),
+        See("Бизнес · "),
+        Shot("6-unit"),
+        Key(KeyCode::Escape),
+        Click("Менеджеры\nH"),
+        Click("Кадровик"),
+        Pick("Уволить"),
+        Until("кадровик уволен", |g, _| {
+            !hired(g, Role::Staff)
+        }),
+        See("дела снова ведёте вы"),
+        Shot("7-fired"),
+        // предел выше счёта: менеджеры ждут и денег не берут.
+        Field(0),
+        Type("900000000"),
+        Key(KeyCode::Enter),
+        Speed(di_core::clock::Speed::Octuple),
+        Until("менеджеры не работают", |g, _| {
+            let team = &g.company().managers;
+            team.get(Role::Buyer).is_some_and(|m| !m.working)
+        }),
+        Speed(di_core::clock::Speed::Paused),
+        Click("Закупщик"),
+        See("ждёт денег"),
+        Shot("8-reserve"),
+        Key(KeyCode::KeyH),
+        Gone("ждёт денег"),
+        Shot("9-closed"),
+    ]
+};
+
+fn hired(game: &Game, role: Role) -> bool {
+    game.company().managers.get(role).is_some()
+}
+
+/// Сколько решений менеджера в журнале.
+fn log(game: &Game, role: Role) -> usize {
+    let log = &game.company().managers.log;
+    log.iter().filter(|d| d.what.role() == role).count()
+}
 
 /// Геймплей для ролика: ивент, стройка, предприятие, биржа, менеджеры, страна.
 const FILM: &[Step] = {
@@ -752,10 +860,10 @@ const FILM: &[Step] = {
         Graph(0),
         Wait(2.5),
         Key(KeyCode::Escape),
-        Click("Новости\nN"),
+        Click("Менеджеры\nH"),
         Wait(0.8),
-        Click("Нанять менеджеров"),
-        See("Уволить менеджеров"),
+        Click("Нанять"),
+        See("Работает с "),
         Wait(2.0),
         Key(KeyCode::Escape),
         Click("Города\nG"),
@@ -778,7 +886,7 @@ const PAUSE: f32 = 0.35;
 const GIVE_UP: f32 = 45.0;
 /// Сколько едет указатель в ролике, с.
 const GLIDE: f32 = 0.6;
-/// Предел в общей игре: время в ней идёт только на ×1.
+/// Предел в общей игре: скорость в ней задаёт хозяин, она может быть и ×1.
 const GIVE_UP_NET: f32 = 600.0;
 
 #[derive(Default)]

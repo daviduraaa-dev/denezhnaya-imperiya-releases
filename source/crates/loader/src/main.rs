@@ -1,45 +1,34 @@
-//! Загрузчик: один exe, который скачивает игру, обновляет её и запускает.
+//! Загрузчик: один exe, который ставит игру со значком на рабочем столе, обновляет её и запускает.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod sys;
-mod update;
+mod shortcut;
 mod window;
 
+use di_loader::{
+    own,
+    update::{self, GAME, LAUNCHER, Meter, Stage, Version, megabytes, show_version, site},
+};
 use std::{
     path::PathBuf,
     process::Command,
     thread,
     time::{Duration, Instant},
 };
-use sys::Site;
-use update::{GAME, Stage, Version, show_version};
 use window::{Action, View};
 
-/// Единственная настройка: папка на сервере, где лежат `latest.txt` и архив игры.
-/// Для проверки её можно подменить при сборке: `LOADER_ADDRESS=http://127.0.0.1:8000/`.
-const ADDRESS: &str = match option_env!("LOADER_ADDRESS") {
-    Some(address) => address,
-    None => {
-        "https://github.com/daviduraaa-dev/denezhnaya-imperiya-releases/releases/latest/download/"
-    }
-};
-
 fn main() {
+    thread::spawn(|| std::env::current_exe().map(|exe| own::tidy(&exe)));
     window::run(|action| {
         let result = match action {
             Action::Check => check(),
             Action::Update => update(),
-            Action::Play => play(),
+            Action::Play => play(GAME),
         };
         if let Err(text) = result {
             let version = folder().ok().and_then(|dir| update::installed(&dir));
             fail(text, action, version);
         }
     });
-}
-
-fn site() -> Result<Site, String> {
-    Site::parse(ADDRESS).ok_or_else(|| "Адрес сервера в загрузчике записан неверно.".into())
 }
 
 /// Игра лежит рядом с загрузчиком, а если загрузчик положили в папку игры — в ней же.
@@ -71,7 +60,8 @@ fn check() -> Result<(), String> {
     let dir = folder()?;
     update::repair(&dir)?;
     let installed = update::installed(&dir);
-    let release = match (update::latest(&site()?), installed) {
+    let site = site()?;
+    let release = match (update::latest(&site), installed) {
         (Ok(release), _) => release,
         (Err(text), Some(version)) => {
             window::show(View {
@@ -88,10 +78,15 @@ fn check() -> Result<(), String> {
         }
         (Err(text), None) => return Err(text),
     };
+    // Не вышло обновить загрузчик — не беда: игре он пригодится и прежний.
+    if renew(&site).unwrap_or(false) {
+        window::close();
+        return Ok(());
+    }
     let new = show_version(release.version);
     let size = megabytes(release.size);
     match installed {
-        Some(version) if version >= release.version => return play(),
+        Some(version) if version >= release.version => return play(GAME),
         Some(version) => window::show(View {
             title: format!("Вышла версия {new}"),
             text: format!(
@@ -105,14 +100,31 @@ fn check() -> Result<(), String> {
         None => window::show(View {
             title: format!("Установим версию {new}"),
             text: format!(
-                "Нужно скачать {size:.0} МБ. Игра и партии будут в папке\n{}",
+                "Нужно скачать {size:.0} МБ. Игра и партии будут в папке\n{}\n\
+                 На рабочем столе появится значок игры.",
                 dir.display()
             ),
-            main: Some(("Скачать", Action::Update)),
+            main: Some(("Установить", Action::Update)),
             ..View::default()
         }),
     }
     Ok(())
+}
+
+/// Ставит новый загрузчик, если он вышел, и открывает его вместо этого.
+fn renew(site: &di_loader::sys::Site) -> Result<bool, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let renewed = own::renew(&exe, site, || {
+        window::show(View {
+            title: "Обновляем загрузчик".into(),
+            text: "Это займёт несколько секунд".into(),
+            ..View::default()
+        });
+    })?;
+    if renewed {
+        Command::new(exe).spawn().map_err(|e| e.to_string())?;
+    }
+    Ok(renewed)
 }
 
 fn update() -> Result<(), String> {
@@ -123,37 +135,26 @@ fn update() -> Result<(), String> {
         ..View::default()
     });
     let dir = folder()?;
+    let first = update::installed(&dir).is_none();
     let site = site()?;
     let release = update::latest(&site)?;
     let version = show_version(release.version);
-    let total = megabytes(release.size);
     let mut shown = Instant::now();
-    let mut mark = (Instant::now(), 0);
-    let mut speed = None;
+    let mut meter = Meter::default();
     update::update(&dir, &site, &release, &mut |stage| {
         if matches!(stage, Stage::Download(_) | Stage::Unpack(_))
             && shown.elapsed() < Duration::from_millis(100)
         {
-            return;
+            return true;
         }
         shown = Instant::now();
         window::show(match stage {
-            Stage::Download(done) => {
-                let seconds = mark.0.elapsed().as_secs_f64();
-                if seconds >= 1. {
-                    speed = Some(megabytes(done - mark.1) / seconds);
-                    mark = (Instant::now(), done);
-                }
-                let speed = speed.map_or(String::new(), |s| {
-                    format!("\n{s:.1} МБ/с").replace('.', ",")
-                });
-                View {
-                    title: format!("Скачиваем версию {version}"),
-                    text: format!("{:.0} из {total:.0} МБ{speed}", megabytes(done)),
-                    progress: Some((done as f64 / release.size as f64) as f32),
-                    ..View::default()
-                }
-            }
+            Stage::Download(done) => View {
+                title: format!("Скачиваем версию {version}"),
+                text: meter.text(done, release.size),
+                progress: Some((done as f64 / release.size as f64) as f32),
+                ..View::default()
+            },
             Stage::Unpack(done) => View {
                 title: "Распаковываем".into(),
                 text: "Осталось совсем немного".into(),
@@ -167,17 +168,21 @@ fn update() -> Result<(), String> {
                 ..View::default()
             },
         });
+        true
     })?;
-    play()
+    // Значок — удобство: без него игра всё равно установлена и сейчас откроется.
+    let _ = shortcut::place(&dir.join(LAUNCHER));
+    // После установки открываем то же, что и значок: дальше игра обновляется из лаунчера.
+    play(if first { LAUNCHER } else { GAME })
 }
 
-fn play() -> Result<(), String> {
+fn play(exe: &str) -> Result<(), String> {
     window::show(View {
         title: "Запускаем игру".into(),
         ..View::default()
     });
     let dir = folder()?;
-    Command::new(dir.join(GAME))
+    Command::new(dir.join(exe))
         .current_dir(&dir)
         .spawn()
         .map_err(|e| format!("Игра не запустилась. Возможно, её файлы удалил антивирус.\n{e}"))?;
@@ -197,8 +202,4 @@ fn fail(text: String, action: Action, installed: Option<Version>) {
         second: play.map(|_| ("Играть", Action::Play)),
         ..View::default()
     });
-}
-
-fn megabytes(bytes: u64) -> f64 {
-    bytes as f64 / 1e6
 }

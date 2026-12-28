@@ -34,7 +34,7 @@ const FORBIDDEN: [&str; 6] = [
     "Оконный режим",
     "Окно  ",
 ];
-const KEYS: [KeyCode; 20] = [
+const KEYS: [KeyCode; 21] = [
     KeyCode::KeyW,
     KeyCode::KeyA,
     KeyCode::KeyS,
@@ -46,6 +46,7 @@ const KEYS: [KeyCode; 20] = [
     KeyCode::KeyB,
     KeyCode::KeyR,
     KeyCode::KeyN,
+    KeyCode::KeyH,
     KeyCode::KeyC,
     KeyCode::KeyE,
     KeyCode::KeyL,

@@ -2,8 +2,9 @@
 //! только на 127.0.0.1. Обеим даётся одна папка `--net-folder` (в ней хозяин оставляет код входа) и
 //! разные `--saves` и `--shots`.
 //!
-//! Алиса через меню открывает новую партию, Боб находит её в списке и входит по коду. Оба строят и
-//! видят дома друг друга, встречаются на улице; Боб выходит в меню и возвращается в свою компанию;
+//! Алиса через меню открывает новую партию, Боб находит её в списке и входит по коду. Оба строят,
+//! нанимают управляющего делами и видят дома друг друга. Алиса ускоряет время и сворачивает окно, переписывается с Бобом, ставит
+//! паузу; у Боба клавиша паузы не действует. Потом они встречаются на улице; Боб выходит в меню и возвращается в свою компанию;
 //! Алиса сохраняет партию, выходит и открывает её снова — компании обоих на месте.
 //! С ключом `--net-wait` оба после входа Боба только держат партию открытой: у гостя так проверяется
 //! другой прогон, например `--demo-net-join --net-wait --demo-business`.
@@ -18,7 +19,7 @@ use bevy::{
     prelude::*,
     window::PrimaryWindow,
 };
-use di_core::{Building, Command, CompanyId, Game, PlotId};
+use di_core::{Building, Command, CompanyId, Game, PlotId, clock::Speed, managers::Role};
 use di_game::lobby::Lobby;
 
 use crate::{
@@ -55,7 +56,7 @@ impl Plugin for NetworkDemoPlugin {
                 plot: None,
                 mark: 0.0,
             })
-            .add_systems(PreUpdate, run.after(bevy::input::InputSystems));
+            .add_systems(PreUpdate, run.before(bevy::input::InputSystems));
         }
     }
 }
@@ -99,6 +100,15 @@ fn houses(game: &Game, id: CompanyId) -> Vec<PlotId> {
     company.buildings.iter().map(|b| b.plot).collect()
 }
 
+/// У обоих игроков есть управляющий делами.
+fn managed(game: &Game) -> bool {
+    let mut players = game.seats.iter().map(|s| s.player).chain([game.player]);
+    players.all(|p| {
+        let company = &game.world.companies[p.index()];
+        company.managers.get(Role::Affairs).is_some()
+    })
+}
+
 const GIVE_UP: f32 = 90.0;
 
 #[allow(clippy::too_many_arguments)]
@@ -106,9 +116,8 @@ fn run(
     mut commands: Commands,
     mut demo: ResMut<Demo>,
     time: Res<Time<Real>>,
-    mut keys: ResMut<ButtonInput<KeyCode>>,
     mut typed: MessageWriter<KeyboardInput>,
-    window: Single<Entity, With<PrimaryWindow>>,
+    mut window: Single<(Entity, &mut Window), With<PrimaryWindow>>,
     lobby: Option<Res<Lobby>>,
     session: Option<Res<Session>>,
     (country, current, stage): (
@@ -129,27 +138,32 @@ fn run(
     use KeyCode::{ArrowDown, Enter};
     let now = time.elapsed_secs();
     let demo = &mut *demo;
+    let mut event = |code, text: Option<char>, state| {
+        let text = text.map(|c| c.to_string());
+        typed.write(KeyboardInput {
+            key_code: code,
+            logical_key: text.as_ref().map_or(
+                Key::Unidentified(bevy::input::keyboard::NativeKey::Unidentified),
+                |t| Key::Character(t.into()),
+            ),
+            state,
+            text: text.map(Into::into),
+            repeat: false,
+            window: window.0,
+        });
+    };
     if let Some(key) = demo.release.take() {
-        keys.release(key);
+        event(key, None, ButtonState::Released);
     }
     if !demo.queue.is_empty() {
         if now - demo.since > 0.12 && lobby.as_ref().is_none_or(|l| !l.is_dirty()) {
             demo.since = now;
             match demo.queue.remove(0) {
                 Press::Key(key) => {
-                    keys.press(key);
+                    event(key, None, ButtonState::Pressed);
                     demo.release = Some(key);
                 }
-                Press::Char(c) => {
-                    typed.write(KeyboardInput {
-                        key_code: KeyCode::F24,
-                        logical_key: Key::Character(c.to_string().into()),
-                        state: ButtonState::Pressed,
-                        text: Some(c.to_string().into()),
-                        repeat: false,
-                        window: *window,
-                    });
-                }
+                Press::Char(c) => event(KeyCode::F24, Some(c), ButtonState::Pressed),
             }
         }
         return;
@@ -215,6 +229,7 @@ fn run(
             kind: Building::Store,
             style: 0,
         });
+        session.send(Command::Manager(Role::Affairs, true));
         true
     };
     // камера карты над своим домом
@@ -251,6 +266,13 @@ fn run(
             ..default()
         });
     };
+    let speed = current.0.as_ref().map(|s| s.pace.selected);
+    let day = game.as_ref().map_or(0, |g| g.world.cities.day);
+    let chat = session.as_ref().and_then(|s| s.chat()).unwrap_or_default();
+    let heard = chat.iter().any(|l| {
+        let name = if demo.host { "Боб" } else { "Алиса" };
+        l.author.as_ref().is_some_and(|(_, n)| n == name)
+    });
     match (demo.host, demo.step) {
         (true, 0) if menu && waited > 2.0 => {
             // пустая папка: «Новая игра», «Загрузить игру», «Игра по сети»
@@ -289,7 +311,7 @@ fn run(
                 return;
             };
             let (mine, theirs) = (houses(game, game.player), houses(game, other));
-            if mine.is_empty() || theirs.is_empty() {
+            if mine.is_empty() || theirs.is_empty() || !managed(game) {
                 return;
             }
             look(&mut map, demo.plot);
@@ -302,12 +324,56 @@ fn run(
             }
             demo.mark = demo.mark.max(0.0);
             if snap(demo, "h3-both-built") {
-                map.request_toggle = true;
+                card.open = true;
+                demo.keys(&[KeyCode::Digit5]);
+                demo.step = 39;
                 next(
                     demo,
-                    format!("вижу свой дом {mine:?} и дом Боба {theirs:?}"),
+                    format!("вижу свой дом {mine:?} и дом Боба {theirs:?}; включаю ×8"),
                 );
             }
+        }
+        (true, 40) if speed == Some(Speed::Octuple) && waited > 3.0 => {
+            window.1.set_minimized(true);
+            next(demo, format!("×8, день {day}; сворачиваю окно"));
+            demo.mark = day as f32;
+        }
+        (true, 41) if waited > 6.0 => {
+            let days = day - demo.mark as u32;
+            let pace = current.0.as_ref().unwrap().pace;
+            window.1.set_minimized(false);
+            demo.keys(&[KeyCode::Enter]);
+            demo.text("Привет, Боб! Ёжик, как дела?");
+            demo.keys(&[KeyCode::Enter]);
+            next(
+                demo,
+                format!(
+                    "за 6 с со свёрнутым окном прошло дней {days}, скорость {:?}",
+                    pace.effective
+                ),
+            );
+        }
+        (true, 42) if heard && waited > 2.0 && snap(demo, "h3a-chat") => {
+            // буквы при открытом чате игру не трогают: здесь пауза и бизнес
+            demo.keys(&[KeyCode::KeyP, KeyCode::KeyF, KeyCode::Escape]);
+            next(demo, format!("Боб ответил, строк в чате {}", chat.len()));
+        }
+        (true, 43) if waited > 1.0 => {
+            assert_eq!(speed, Some(Speed::Octuple), "клавиша из чата дошла до игры");
+            demo.keys(&[KeyCode::KeyP]);
+            next(demo, "чат закрыт, ставлю паузу".into());
+        }
+        (true, 44) if speed == Some(Speed::Paused) && waited > 5.0 => {
+            if snap(demo, "h3b-pause") {
+                demo.keys(&[KeyCode::Digit2]);
+                next(demo, format!("пауза, день {day}; возвращаю ×1"));
+            }
+        }
+        (true, 45) if speed == Some(Speed::Normal) => {
+            card.open = false;
+            map.request_toggle = true;
+            demo.step = 4;
+            next(demo, "время идёт дальше".into());
         }
         (true, 5) if !friends.is_empty() && waited > 2.0 => {
             walk(&mut walker, Vec3::new(9.0, 0.0, 0.0));
@@ -359,7 +425,7 @@ fn run(
             let (mine, theirs) = (houses(game, game.player), houses(game, other));
             let open = session.is_some_and(|s| s.host().is_some());
             assert!(
-                open && mine.len() == 1 && theirs.len() == 1,
+                open && mine.len() == 1 && theirs.len() == 1 && managed(game),
                 "{mine:?} {theirs:?}"
             );
             card.open = true;
@@ -418,13 +484,41 @@ fn run(
                 }
                 demo.mark = demo.mark.max(0.0);
                 if snap(demo, "j2-both-built") {
-                    map.request_toggle = true;
-                    demo.step = 30;
+                    demo.step = 40;
                     demo.since = now;
                     demo.mark = 0.0;
                     report(&format!("друг: вижу дом Алисы {first:?} и свой {mine:?}"));
                 }
             }
+        }
+        (false, 40) if speed == Some(Speed::Octuple) => {
+            demo.keys(&[KeyCode::KeyP, KeyCode::Digit1]);
+            next(demo, "хозяин включил ×8; жму паузу и ×0,5".into());
+        }
+        (false, 41) if waited > 2.0 && snap(demo, "j2a-refused") => {
+            assert_eq!(speed, Some(Speed::Octuple), "гость изменил скорость");
+            next(demo, "скорость не изменилась".into());
+        }
+        (false, 42) if heard => {
+            demo.keys(&[KeyCode::Enter]);
+            demo.text("Привет, Алиса! Всё хорошо");
+            demo.keys(&[KeyCode::Enter]);
+            next(demo, "Алиса написала, отвечаю".into());
+        }
+        (false, 43) if waited > 1.5 && snap(demo, "j2b-chat") => {
+            demo.keys(&[KeyCode::Escape]);
+            next(demo, "чат закрыт".into());
+        }
+        (false, 44) if speed == Some(Speed::Paused) && waited > 1.0 => {
+            if snap(demo, "j2c-pause") {
+                next(demo, format!("хозяин поставил паузу, день {day}"));
+            }
+        }
+        (false, 45) if speed == Some(Speed::Normal) => {
+            card.open = false;
+            map.request_toggle = true;
+            demo.step = 29;
+            next(demo, format!("время идёт дальше, день {day}"));
         }
         (false, 30) if !friends.is_empty() && waited > 2.0 => {
             walk(&mut walker, Vec3::new(-9.0, 0.0, 0.0));

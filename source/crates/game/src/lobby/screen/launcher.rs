@@ -216,7 +216,14 @@ fn emblem(p: &mut ChildSpawnerCommands, title: Title) {
 }
 
 impl Layout {
-    fn link(&mut self, p: &mut ChildSpawnerCommands, action: Action, name: &str, active: bool) {
+    fn link(
+        &mut self,
+        p: &mut ChildSpawnerCommands,
+        action: Action,
+        name: &str,
+        active: bool,
+        news: bool,
+    ) {
         let game = if let Action::Choose(title) = action {
             Some(title)
         } else {
@@ -251,10 +258,22 @@ impl Layout {
                 if game.is_some() { 22. } else { 19. },
                 color,
             ));
+            if news {
+                p.spawn((
+                    Node {
+                        width: px(10),
+                        height: px(10),
+                        border_radius: BorderRadius::MAX,
+                        ..default()
+                    },
+                    BackgroundColor(GOLD),
+                ));
+            }
         });
     }
 
-    fn header(&mut self, p: &mut ChildSpawnerCommands, title: Title, page: Page) {
+    fn header(&mut self, p: &mut ChildSpawnerCommands, title: Title, lobby: &Lobby) {
+        let page = lobby.page;
         p.spawn((
             Node {
                 position_type: PositionType::Absolute,
@@ -274,7 +293,7 @@ impl Layout {
                 (Title::Empire, "Денежная империя"),
                 (Title::Iskromir, "Искромир"),
             ] {
-                self.link(p, Action::Choose(id), name, title == id)
+                self.link(p, Action::Choose(id), name, title == id, false)
             }
             p.spawn(Node {
                 flex_grow: 1.,
@@ -286,12 +305,14 @@ impl Layout {
                     Action::Page(Page::News),
                     "Обновления",
                     page == Page::News,
+                    lobby.updates.as_ref().is_some_and(|u| u.has_new()),
                 );
                 self.link(
                     p,
                     Action::Page(Page::Settings),
                     "Настройки",
                     page == Page::Settings,
+                    false,
                 );
             }
             p.spawn((
@@ -303,7 +324,7 @@ impl Layout {
                 },
                 BackgroundColor(Color::srgb_u8(65, 80, 96)),
             ));
-            self.link(p, Action::Exit, "Выход", false);
+            self.link(p, Action::Exit, "Выход", false, false);
         });
     }
 
@@ -444,18 +465,24 @@ impl Layout {
                 }),
             ))
             .with_children(|p| match title {
-                Title::Empire => self.empire(p, icon, lobby.message.as_deref()),
+                Title::Empire => self.empire(p, icon, lobby),
                 Title::Iskromir => self.iskromir(p),
             });
+            if empire {
+                self.update_notice(p, lobby);
+            }
         });
     }
 
-    fn empire(&mut self, p: &mut ChildSpawnerCommands, icon: &Handle<Image>, error: Option<&str>) {
+    fn empire(&mut self, p: &mut ChildSpawnerCommands, icon: &Handle<Image>, lobby: &Lobby) {
         let text = "Откройте первый магазин, наладьте поставки и постройте сеть предприятий в 200 городах.";
-        p.spawn(label(text, &self.font, 21., IVORY));
+        // Уведомлению об обновлении нужно место.
+        if !lobby.updates.as_ref().is_some_and(|u| u.is_notable()) {
+            p.spawn(label(text, &self.font, 21., IVORY));
+        }
         self.play(p, icon, game_path().is_ok());
-        if let Some(error) = error {
-            p.spawn(label(error, &self.font, 16., Color::srgb_u8(255, 168, 144)));
+        if let Some(error) = &lobby.message {
+            p.spawn(label(error, &self.font, 16., ALARM));
         }
     }
 
@@ -604,7 +631,7 @@ pub(super) fn draw(
                     .with_children(|p| layout.contents(p, lobby));
                 }
             });
-            layout.header(p, title, lobby.page);
+            layout.header(p, title, lobby);
         })
         .id()
 }

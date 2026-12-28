@@ -390,7 +390,7 @@ impl Chop {
         self.sum += f64::from(acc);
         self.swing_left = 0.15;
         self.speed += 0.35;
-        (self.hits >= 3).then(|| self.sum / 3.0)
+        (self.hits >= 3).then_some(self.sum / 3.0)
     }
     fn view(&self) -> Vec<Shape> {
         let mut out = Vec::new();
@@ -628,7 +628,7 @@ impl Stack {
         self.placed.push(self.x());
         self.sum += f64::from(acc);
         self.speed += 0.3;
-        (self.placed.len() >= Self::COUNT).then(|| self.sum / Self::COUNT as f64)
+        (self.placed.len() >= Self::COUNT).then_some(self.sum / Self::COUNT as f64)
     }
     fn view(&self) -> Vec<Shape> {
         let mut out = Vec::new();
@@ -1019,7 +1019,7 @@ impl Assembly {
     }
     fn update(&mut self, dt: f32) -> Option<f64> {
         self.t += dt;
-        (self.t > self.show + 12.0).then(|| self.step as f64 / self.steps.len() as f64)
+        (self.t > self.show + 12.0).then_some(self.step as f64 / self.steps.len() as f64)
     }
     fn input(&mut self, input: Input) -> Option<f64> {
         let Input::Pick(i) = input else { return None };
@@ -1235,7 +1235,7 @@ impl Titration {
         self.round += 1;
         self.level = 0.0;
         self.speed += 0.1;
-        (self.round >= 3).then(|| self.sum / 3.0)
+        (self.round >= 3).then_some(self.sum / 3.0)
     }
     fn input(&mut self, input: Input) -> Option<f64> {
         if input != Input::Act {

@@ -6,7 +6,8 @@ use di_core::{
     Country, Game,
     affairs::{By, Campaign, DEADLINE, RECOVERY, capital},
     economy::NewsItem,
-    format::{date, money},
+    format::date,
+    managers::Role,
 };
 
 use super::{Action, Contents, Line, event};
@@ -107,7 +108,7 @@ fn company(out: &mut Vec<Line>, country: &Country, game: &Game, page: usize) {
         let how = match solved.by {
             By::Player => "Ваш ответ",
             By::Chance => "Выбрано случайно",
-            By::Managers => "Решили менеджеры",
+            By::Managers => "Решил управляющий делами",
         };
         out.push(Line::Text(format!("{how}: {}", solved.choice().label)));
         let change = event::changes(solved.reputation, solved.money, solved.outcome().brand);
@@ -173,26 +174,17 @@ fn summary(country: &Country, game: &Game) -> Vec<Line> {
         )));
     }
     out.push(Line::Heading("Менеджеры".into()));
-    if affairs.managers {
-        out.push(Line::Good(
-            "Мелкие ивенты решают сами и удачно, крупные оставляют вам".into(),
-        ));
-        out.push(Line::Note(format!(
-            "Зарплата {} в месяц: 1% обычного дохода.",
-            money(company.managers_pay())
-        )));
-        out.push(Line::Button(
-            "Уволить менеджеров".into(),
-            Action::Event(event::Deed::Managers(false)),
-            Tone::Danger,
-        ));
-    } else {
-        out.push(Line::Note(
-            "Сразу и удачно решают мелкие ивенты. Крупные, где на кону 10 очков репутации и больше, остаются вам."
-                .into(),
-        ));
-        out.push(event::hire(game, "Нанять менеджеров"));
-    }
+    let team = &company.managers;
+    let hired = Role::ALL.iter().filter(|&&r| team.get(r).is_some()).count();
+    out.push(Line::Note(match hired {
+        0 => "Мелкие ивенты, закупки, цены, зарплаты и перевозки можно поручить им.".into(),
+        n => format!("Нанято {n} из {}.", Role::COUNT),
+    }));
+    out.push(Line::Button(
+        "Открыть окно «Менеджеры»".into(),
+        Action::Toggle(super::Kind::Managers),
+        Tone::Template,
+    ));
     out.push(Line::Heading("Сейчас действует".into()));
     let own = super::cities::buildings(country, game);
     let near = |c: &&Campaign| c.city.is_none_or(|city| own[city.index()] > 0);

@@ -46,7 +46,8 @@ impl Site {
     }
 
     /// Открывает файл на сервере. Ошибка — готовый текст для игрока.
-    pub fn open(&self, file: &str) -> Result<Response, String> {
+    /// `from` — сколько байт уже есть: сервер, который это умеет, пришлёт только остаток.
+    pub fn open(&self, file: &str, from: u64) -> Result<Response, String> {
         let agent = wide("loader");
         let host = wide(&self.host);
         let path = wide(&format!("{}/{file}", self.folder.trim_end_matches('/')));
@@ -73,6 +74,17 @@ impl Site {
                 // Прокси не должен отдать вчерашний latest.txt.
                 secure | WINHTTP_FLAG_REFRESH,
             ))?;
+            let range = wide(&format!("Range: bytes={from}-"));
+            if from > 0
+                && WinHttpAddRequestHeaders(
+                    request.0,
+                    range.as_ptr(),
+                    u32::MAX,
+                    WINHTTP_ADDREQ_FLAG_ADD,
+                ) == 0
+            {
+                return Err(offline());
+            }
             if WinHttpSendRequest(request.0, ptr::null(), 0, ptr::null(), 0, 0, 0) == 0
                 || WinHttpReceiveResponse(request.0, ptr::null_mut()) == 0
             {
@@ -92,11 +104,14 @@ impl Site {
                 return Err(offline());
             }
             match status {
-                200 => Ok(Response {
+                200 | 206 => Ok(Response {
+                    from: if status == 206 { from } else { 0 },
                     request,
                     _connection: connection,
                     _session: session,
                 }),
+                // Продолжать нечего: файл на сервере короче нашего куска.
+                416 if from > 0 => self.open(file, 0),
                 404 => Err("На сервере пока нет файлов игры.".into()),
                 _ => Err(format!("Сервер ответил ошибкой {status}.")),
             }
@@ -134,6 +149,8 @@ impl Drop for Handle {
 
 /// Поля закрываются сверху вниз: сначала запрос, потом то, на чём он держится.
 pub struct Response {
+    /// С какого байта сервер продолжает; 0 — прислал файл целиком.
+    pub from: u64,
     request: Handle,
     _connection: Handle,
     _session: Handle,
@@ -186,6 +203,12 @@ impl Sha256 {
         let status = unsafe { BCryptFinishHash(self.0, result.as_mut_ptr(), 32, 0) };
         assert_eq!(status, 0);
         result
+    }
+}
+
+impl Default for Sha256 {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

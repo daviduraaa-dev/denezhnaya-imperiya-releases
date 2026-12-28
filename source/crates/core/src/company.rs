@@ -9,6 +9,7 @@ use crate::country::{CityId, Country, DepositId, FirmId, HaulierId, PlotId};
 use crate::economy::Fame;
 use crate::finance::{Credit, FreightIncome, MAX_NOTICES, Portfolio, Rental, Vault};
 use crate::journal::Journal;
+use crate::managers::Managers;
 use crate::products::Product;
 use crate::research::{Line, Studied};
 use crate::templates::{Template, TemplateGoods};
@@ -389,6 +390,9 @@ pub struct Company {
     /// Репутация и ивенты; в партию пишутся отдельно, см. [`crate::save`].
     #[serde(skip)]
     pub affairs: Affairs,
+    /// Менеджеры, их пределы и журнал; тоже отдельно.
+    #[serde(skip)]
+    pub managers: Managers,
     /// Хозяин компании не в игре: её дела стоят, как бизнес вышедшего игрока в Roblox.
     /// Не сохраняется: в открытой партии все игроки, кроме хозяина, сначала отсутствуют.
     #[serde(skip)]
@@ -424,6 +428,7 @@ impl Company {
             notices: Vec::new(),
             journal: Journal::default(),
             affairs: Affairs::default(),
+            managers: Managers::default(),
             away: false,
         }
     }

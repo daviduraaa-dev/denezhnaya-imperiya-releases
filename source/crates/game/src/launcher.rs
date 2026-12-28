@@ -5,6 +5,9 @@ use bevy::prelude::*;
 use di_game::lobby::{self, LobbyPlugin};
 
 fn main() -> AppExit {
+    if lobby::repaired() {
+        return AppExit::Success;
+    }
     App::new()
         .add_plugins(
             DefaultPlugins

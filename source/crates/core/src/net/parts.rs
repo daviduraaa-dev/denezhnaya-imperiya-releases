@@ -18,6 +18,7 @@ use crate::cosmetics::Looks;
 use crate::economy::{Cities, World};
 use crate::finance::{Exchange, PRICE_DAYS, Stock};
 use crate::journal::{DAYS, Day};
+use crate::managers::Managers;
 use crate::setup::Setup;
 use crate::simulation::Snapshot;
 use crate::{CityId, Company, CompanyId, Country, Game};
@@ -112,12 +113,7 @@ pub(super) fn split(game: &Game, player: CompanyId) -> Option<Parts> {
     for (i, company) in (0..).zip(&world.companies) {
         parts.insert(
             COMPANIES + i,
-            bytes(&(
-                company,
-                &company.affairs,
-                company.affairs.managers,
-                company.away,
-            )),
+            bytes(&(company, &company.affairs, &company.managers, company.away)),
         );
         for day in &company.journal.days {
             let slot = day.day % DAYS as u32;
@@ -208,9 +204,10 @@ pub(super) fn join(parts: &Parts, pace: Pace, country: &Country) -> io::Result<S
     }
     let mut companies = Vec::new();
     for (_, data) in parts.range(COMPANIES..JOURNALS) {
-        let (mut company, affairs, managers, away): (Company, Affairs, bool, bool) = read(data)?;
+        let (mut company, affairs, managers, away): (Company, Affairs, Managers, bool) =
+            read(data)?;
         (company.affairs, company.away) = (affairs, away);
-        company.affairs.managers = managers;
+        company.managers = managers;
         companies.push(company);
     }
     let mut journals = vec![Vec::new(); companies.len()];

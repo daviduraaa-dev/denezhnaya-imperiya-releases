@@ -3,6 +3,7 @@
 mod friends;
 mod screen;
 mod slots;
+mod updates;
 use screen::launcher;
 
 use bevy::{
@@ -29,6 +30,7 @@ mod finish;
 pub use finish::{Feedback, button_finish};
 pub use friends::{Friends, Profile, local_only};
 pub use screen::HELP;
+pub use updates::repaired;
 
 pub fn assets_folder() -> PathBuf {
     let base = FileAssetReader::get_base_path();
@@ -138,6 +140,8 @@ pub enum Pref {
     Music,
     Effects,
     Sensitivity,
+    /// Только в лаунчере: сама игра себя не обновляет.
+    AutoUpdate,
 }
 
 #[derive(Resource, Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -155,6 +159,8 @@ pub struct Preferences {
     effects: u8,
     /// Чувствительность мыши и колеса на карте и у персонажа, проценты.
     sensitivity: u16,
+    /// Лаунчер ставит новую версию без вопросов.
+    auto_update: bool,
 }
 
 impl Default for Preferences {
@@ -169,6 +175,7 @@ impl Default for Preferences {
             music: (MUSIC.default * 100.0) as u8,
             effects: (SFX.default * 100.0) as u8,
             sensitivity: 100,
+            auto_update: false,
         }
     }
 }
@@ -251,6 +258,7 @@ impl Preferences {
                 let now = PACES.iter().position(|&p| p >= self.sensitivity);
                 self.sensitivity = PACES[cycle(now.unwrap_or(3), PACES.len(), step)];
             }
+            Pref::AutoUpdate => self.auto_update ^= true,
         }
     }
 
@@ -362,6 +370,10 @@ enum Action {
     /// Партия из найденных в сети.
     Found(usize),
     Join,
+    /// Скачать и поставить новую версию игры.
+    Update,
+    StopUpdate,
+    CheckUpdate,
 }
 
 impl Action {
@@ -427,6 +439,8 @@ pub struct Lobby {
     /// Капитал ботов такой же, как у игрока.
     same_cash: bool,
     network: friends::Network,
+    /// Обновление игры; есть только в лаунчере.
+    updates: Option<updates::Updates>,
 }
 
 impl Lobby {
@@ -445,6 +459,7 @@ impl Lobby {
             setup: Setup::default(),
             same_cash: true,
             network: friends::Network::read(),
+            updates: None,
         }
     }
 
@@ -520,10 +535,19 @@ impl Plugin for LobbyPlugin {
             let mut lobby = Lobby::menu(prefs);
             if matches!(self, Self::Launcher) {
                 lobby.launcher = Some(Title::Empire);
+                lobby.updates = Some(updates::start());
                 app.add_systems(Startup, launcher::load).add_systems(
                     Update,
-                    (launcher::panorama, launcher::rotate, launcher::highlight)
-                        .after(screen::render),
+                    (
+                        updates::follow.before(interact),
+                        (
+                            launcher::panorama,
+                            launcher::rotate,
+                            launcher::highlight,
+                            updates::progress,
+                        )
+                            .after(screen::render),
+                    ),
                 );
             }
             app.insert_resource(lobby);
@@ -683,6 +707,10 @@ fn interact(
             lobby.go(page);
         }
         Action::Run if !lobby.can_run() => {}
+        // Загрузка обновления игре не мешает: остановится и потом продолжится с того же места.
+        Action::Run if lobby.updates.as_mut().is_some_and(|u| !u.stop()) => {
+            lobby.message = Some("Ставим новую версию, подождите несколько секунд.".into());
+        }
         Action::Run => match launch() {
             Ok(()) => {
                 exit.write(AppExit::Success);
@@ -803,6 +831,19 @@ fn interact(
                 prefs.show(&mut window);
             }
             lobby.go(Page::Home);
+        }
+        Action::Update | Action::StopUpdate | Action::CheckUpdate => {
+            lobby.selected = 0;
+            let Some(updates) = &mut lobby.updates else {
+                return;
+            };
+            match action {
+                Action::Update => updates.install(),
+                Action::CheckUpdate => updates.check(),
+                _ => {
+                    updates.stop();
+                }
+            }
         }
         Action::Exit => {
             exit.write(AppExit::Success);

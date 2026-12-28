@@ -249,6 +249,7 @@ pub fn command(field: Field, value: f64) -> Option<Command> {
         Field::Budget(at) => Command::Unit(at, UnitAction::Budget(value)),
         Field::Salary(at) => Command::Unit(at, UnitAction::Salary(Some(value))),
         Field::Rent(id) => Command::SetRent(id, value),
+        Field::Limit(limit) => Command::ManagerLimit(limit, value),
         _ => return None,
     })
 }
@@ -273,7 +274,7 @@ pub(super) fn careful(state: &State, label: String, sure: &str, command: Command
 }
 
 /// Цена единицы: у дешёвого сырья важны центы.
-fn price(x: f64) -> String {
+pub(super) fn price(x: f64) -> String {
     if x < 1000.0 {
         format!("${x:.2}")
     } else {

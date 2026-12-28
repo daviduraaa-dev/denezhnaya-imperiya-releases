@@ -8,18 +8,32 @@ use crate::sys::{Sha256, Site, file_version};
 use std::{
     ffi::OsString,
     fs::{self, File, OpenOptions},
-    io::{self, Read, Write},
+    io::{self, Read, Seek, Write},
     os::windows::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     thread::sleep,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
+/// Единственная настройка: папка на сервере, где лежат файлы выпуска (`tools/release.ps1`).
+/// Для проверки её можно подменить при сборке: `LOADER_ADDRESS=http://127.0.0.1:8000/`.
+const ADDRESS: &str = match option_env!("LOADER_ADDRESS") {
+    Some(address) => address,
+    None => {
+        "https://github.com/daviduraaa-dev/denezhnaya-imperiya-releases/releases/latest/download/"
+    }
+};
+
+pub fn site() -> Result<Site, String> {
+    Site::parse(ADDRESS).ok_or_else(|| "Адрес сервера записан неверно.".into())
+}
+
 pub const GAME: &str = "denezhnaya-imperiya.exe";
-const LAUNCHER: &str = "Денежная империя.exe";
+pub const LAUNCHER: &str = "Денежная империя.exe";
 const CATALOG: &str = "assets/models/catalog.json";
 const ARCHIVE: &str = "denezhnaya-imperiya-windows.zip";
 const LATEST: &str = "latest.txt";
+const CHANGES: &str = "changes.txt";
 const WORK: &str = ".update";
 /// Этого в папке игры загрузчик не меняет, даже если оно окажется в архиве.
 const PLAYER: [&str; 3] = ["saves", "saves.txt", "screenshots"];
@@ -46,7 +60,9 @@ pub fn show_version(version: Version) -> String {
 }
 
 /// Строка `latest.txt`: «0.3.0 127079001 533b5e…» — версия, размер архива и его sha256.
-#[derive(Debug, PartialEq)]
+/// Так же записан сам загрузчик в `loader.txt`. Добавлять слова нельзя: загрузчик 1.0.0 из выпуска
+/// 0.2.0 такую строку отвергнет, поэтому всё новое лежит в отдельных файлах.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Release {
     pub version: Version,
     pub size: u64,
@@ -73,21 +89,82 @@ fn parse_release(text: &str) -> Option<Release> {
 }
 
 pub fn latest(site: &Site) -> Result<Release, String> {
-    let mut text = String::new();
-    site.open(LATEST)?
-        .take(1024)
-        .read_to_string(&mut text)
-        .map_err(|_| BROKEN)?;
-    parse_release(&text).ok_or_else(|| "Сервер прислал непонятный ответ о версии игры.".into())
+    read_release(site, LATEST)
 }
 
+pub(crate) fn read_release(site: &Site, file: &str) -> Result<Release, String> {
+    parse_release(&read_text(site, file)?)
+        .ok_or_else(|| "Сервер прислал непонятный ответ о новой версии.".into())
+}
+
+fn read_text(site: &Site, file: &str) -> Result<String, String> {
+    let mut text = String::new();
+    site.open(file, 0)?
+        .take(16 * 1024)
+        .read_to_string(&mut text)
+        .map_err(|_| "Связь с сервером прервалась.")?;
+    Ok(text)
+}
+
+/// Список изменений: первая строка — версия, дальше по пункту на строку.
+pub fn parse_changes(text: &str) -> Option<(Version, Vec<String>)> {
+    let mut lines = text.trim_start_matches('\u{feff}').lines().map(str::trim);
+    let version = parse_version(lines.next()?)?;
+    let lines = lines
+        .filter(|line| !line.is_empty())
+        // Столько помещается в окно лаунчера; `tools/release.ps1` проверяет то же самое.
+        .take(7)
+        .map(|line| line.chars().filter(|c| !c.is_control()).take(110).collect());
+    Some((version, lines.collect()))
+}
+
+/// Что нового в этой версии. Без списка обновиться всё равно можно, поэтому ошибка — пустой список.
+pub fn changes(site: &Site, version: Version) -> Vec<String> {
+    read_text(site, CHANGES)
+        .ok()
+        .and_then(|text| parse_changes(&text))
+        .filter(|(of, _)| *of == version)
+        .map_or(Vec::new(), |(_, lines)| lines)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Stage {
     Download(u64),
     Unpack(f32),
     Swap,
 }
 
-const BROKEN: &str = "Связь прервалась, файл скачался не до конца.";
+/// Сообщает о ходе; ответ `false` прекращает обновление. После `Swap` прекратить уже нельзя.
+pub type Report<'a> = &'a mut dyn FnMut(Stage) -> bool;
+
+/// «45 из 127 МБ» и скорость за последнюю секунду.
+#[derive(Default)]
+pub struct Meter {
+    mark: Option<(Instant, u64)>,
+    speed: String,
+}
+
+impl Meter {
+    pub fn text(&mut self, done: u64, total: u64) -> String {
+        // Отсчёт от первого замера: продолженная загрузка начинается не с нуля.
+        let (since, before) = *self.mark.get_or_insert_with(|| (Instant::now(), done));
+        let seconds = since.elapsed().as_secs_f64();
+        if seconds >= 1. {
+            let speed = megabytes(done.saturating_sub(before)) / seconds;
+            self.speed = format!("\n{speed:.1} МБ/с").replace('.', ",");
+            self.mark = Some((Instant::now(), done));
+        }
+        let (done, total) = (megabytes(done), megabytes(total));
+        format!("{done:.0} из {total:.0} МБ{}", self.speed)
+    }
+}
+
+pub fn megabytes(bytes: u64) -> f64 {
+    bytes as f64 / 1e6
+}
+
+const CANCELLED: &str = "Загрузка остановлена.";
+const BROKEN: &str = "Связь прервалась. Повторите: загрузка продолжится с того же места.";
 
 /// Игра ли лежит в этой папке. Одного exe мало: его мог удалить антивирус.
 pub fn is_game(dir: &Path) -> bool {
@@ -105,81 +182,153 @@ pub fn installed(dir: &Path) -> Option<Version> {
 }
 
 /// Заканчивает то, что оборвалось в прошлый раз: возвращает прежнюю версию.
-pub fn repair(dir: &Path) -> Result<(), String> {
+/// `true` — файлы игры, в том числе лаунчер, сейчас сменились.
+pub fn repair(dir: &Path) -> Result<bool, String> {
     if !dir.join(WORK).join("old").exists() {
-        return Ok(());
+        return Ok(false);
     }
     let _lock = lock(dir)?;
-    rollback(dir)
+    rollback(dir)?;
+    Ok(true)
 }
 
-pub fn update(
-    dir: &Path,
-    site: &Site,
-    release: &Release,
-    report: &mut dyn FnMut(Stage),
-) -> Result<(), String> {
+/// Убирает за обновлением прежнюю версию: лаунчер не может удалить сам себя, это делает новый.
+pub fn tidy(dir: &Path) {
+    let work = dir.join(WORK);
+    if !work.exists() {
+        return;
+    }
+    for _ in 0..20 {
+        let Ok(_lock) = lock(dir) else { return };
+        // Недокачанный архив нужен, чтобы продолжить; `old` — чтобы вернуть прежнюю версию.
+        let done = work.join("old").exists()
+            || (remove(&work.join("new")).is_ok() && remove(&work.join("trash")).is_ok());
+        let _ = fs::remove_dir(&work);
+        if done {
+            return;
+        }
+        drop(_lock);
+        sleep(Duration::from_millis(200));
+    }
+}
+
+pub fn update(dir: &Path, site: &Site, release: &Release, report: Report) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|e| explain(&e))?;
     let _lock = lock(dir)?;
     rollback(dir)?;
+    // Пока ждали, игру мог обновить другой загрузчик или лаунчер.
+    if installed(dir) >= Some(release.version) {
+        return Ok(());
+    }
     if !is_game(dir) && holds_strange_files(dir) {
         return Err(format!(
-            "В папке {} лежат чужие файлы. Уберите их или переложите загрузчик в другое место.",
+            "В папке {} лежат чужие файлы. Уберите их или выберите для игры другое место.",
             dir.display()
         ));
     }
     check_closed(dir)?;
 
     let work = dir.join(WORK);
-    remove(&work).map_err(|e| explain(&e))?;
-    fs::create_dir(&work).map_err(|e| explain(&e))?;
+    // В имени — сумма: недокачанный архив другого выпуска продолжать нельзя.
+    let name = format!("{}.zip", hex(&release.sha256));
+    let archive = work.join(&name);
+    fs::create_dir_all(&work)
+        .and_then(|()| clear(&work, &name))
+        .map_err(|e| explain(&e))?;
     let result = (|| {
-        let archive = work.join("game.zip");
-        download(site, release, &archive, report)?;
+        download(site, ARCHIVE, release, &archive, report)?;
         let new = work.join("new");
-        unpack(&archive, &new, report)?;
-        if !new.join(CATALOG).is_file() || file_version(&new.join(GAME)) != Some(release.version) {
-            return Err("В архиве не та версия игры. Попробуйте позже.".into());
-        }
-        report(Stage::Swap);
+        unpack(&archive, &new, release, report)?;
         check_closed(dir)?;
+        if !report(Stage::Swap) {
+            return Err(CANCELLED.into());
+        }
         swap(dir)
     })();
     // Пока подмена не закончена и не отменена, `.update` нужна для возврата прежней версии.
     if !work.join("old").exists() {
-        let _ = remove(&work);
+        // Скачанное остаётся: повтор продолжит с того же места.
+        let _ = match result {
+            Ok(()) => remove(&work),
+            Err(_) => clear(&work, &name).and_then(|()| fs::remove_dir(&work)),
+        };
     }
     result
 }
 
-fn download(
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn clear(work: &Path, keep: &str) -> io::Result<()> {
+    for entry in fs::read_dir(work)? {
+        let entry = entry?;
+        if entry.file_name() != keep {
+            remove(&entry.path())?;
+        }
+    }
+    Ok(())
+}
+
+/// Скачивает файл или продолжает скачанный раньше кусок. Сумма всегда считается по всему файлу.
+pub(crate) fn download(
     site: &Site,
+    name: &str,
     release: &Release,
     to: &Path,
-    report: &mut dyn FnMut(Stage),
+    report: Report,
 ) -> Result<(), String> {
-    let mut body = site.open(ARCHIVE)?;
-    let mut file = File::create(to).map_err(|e| explain(&e))?;
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0)
+        .open(to)
+        .map_err(|e| explain(&e))?;
     let mut hash = Sha256::new();
     let mut buffer = vec![0; 256 * 1024];
     let mut done = 0;
     loop {
-        report(Stage::Download(done));
-        let read = body.read(&mut buffer).map_err(|_| BROKEN)?;
+        let read = file.read(&mut buffer).map_err(|e| explain(&e))?;
         if read == 0 {
             break;
         }
-        done += read as u64;
-        if done > release.size {
-            break;
-        }
         hash.update(&buffer[..read]);
-        file.write_all(&buffer[..read]).map_err(|e| explain(&e))?;
+        done += read as u64;
     }
     if done < release.size {
-        return Err(BROKEN.into());
+        let mut body = site.open(name, done)?;
+        if body.from != done {
+            file.set_len(0)
+                .and_then(|()| file.rewind())
+                .map_err(|e| explain(&e))?;
+            hash = Sha256::new();
+            done = 0;
+        }
+        loop {
+            if !report(Stage::Download(done)) {
+                return Err(CANCELLED.into());
+            }
+            let read = body.read(&mut buffer).map_err(|_| BROKEN)?;
+            if read == 0 {
+                break;
+            }
+            done += read as u64;
+            if done > release.size {
+                break;
+            }
+            hash.update(&buffer[..read]);
+            file.write_all(&buffer[..read]).map_err(|e| explain(&e))?;
+        }
+        if done < release.size {
+            return Err(BROKEN.into());
+        }
     }
+    file.sync_all().map_err(|e| explain(&e))?;
+    drop(file);
     if done > release.size || hash.finish() != release.sha256 {
+        let _ = remove(to);
         return Err("Скачанный файл не прошёл проверку, поэтому он не установлен.".into());
     }
     Ok(())
@@ -208,12 +357,14 @@ fn is_players(path: &Path) -> bool {
     top.eq_ignore_ascii_case(WORK) || PLAYER.iter().any(|name| top.eq_ignore_ascii_case(name))
 }
 
-fn unpack(archive: &Path, to: &Path, report: &mut dyn FnMut(Stage)) -> Result<(), String> {
+fn unpack(archive: &Path, to: &Path, release: &Release, report: Report) -> Result<(), String> {
     let damaged = |_| "Архив с игрой повреждён.".to_string();
     let file = File::open(archive).map_err(|e| explain(&e))?;
     let mut zip = zip::ZipArchive::new(io::BufReader::new(file)).map_err(damaged)?;
     for i in 0..zip.len() {
-        report(Stage::Unpack(i as f32 / zip.len() as f32));
+        if !report(Stage::Unpack(i as f32 / zip.len() as f32)) {
+            return Err(CANCELLED.into());
+        }
         let mut entry = zip.by_index(i).map_err(damaged)?;
         let name = entry.name().map_err(damaged)?.into_owned();
         let path = safe_path(&name).ok_or_else(|| format!("В архиве опасное имя файла: {name}"))?;
@@ -226,9 +377,15 @@ fn unpack(archive: &Path, to: &Path, report: &mut dyn FnMut(Stage)) -> Result<()
                 return fs::create_dir_all(&target);
             }
             fs::create_dir_all(target.parent().unwrap_or(to))?;
-            io::copy(entry, &mut File::create(&target)?).map(drop)
+            let mut file = File::create(&target)?;
+            io::copy(entry, &mut file)?;
+            // Прежнюю версию сотрём сразу после подмены: новая к тому времени должна быть на диске.
+            file.sync_all()
         };
         write(&mut entry).map_err(|e| explain(&e))?;
+    }
+    if !to.join(CATALOG).is_file() || file_version(&to.join(GAME)) != Some(release.version) {
+        return Err("В архиве не та версия игры. Попробуйте позже.".into());
     }
     Ok(())
 }
@@ -261,7 +418,8 @@ fn swap(dir: &Path) -> Result<(), String> {
 }
 
 fn rollback(dir: &Path) -> Result<(), String> {
-    let old = dir.join(WORK).join("old");
+    let work = dir.join(WORK);
+    let old = work.join("old");
     if !old.exists() {
         return Ok(());
     }
@@ -270,7 +428,10 @@ fn rollback(dir: &Path) -> Result<(), String> {
         for entry in fs::read_dir(&old)? {
             let entry = entry?;
             let place = dir.join(entry.file_name());
-            remove(&place)?;
+            // Новый лаунчер, запущенный посреди подмены, себя удалить не может, а отодвинуть — да.
+            if remove(&place).is_err() {
+                rename(&place, &work.join("trash"))?;
+            }
             rename(&entry.path(), &place)?;
         }
         fs::remove_dir(&old)
@@ -279,7 +440,7 @@ fn rollback(dir: &Path) -> Result<(), String> {
 }
 
 /// Антивирус на мгновение держит только что записанные файлы, поэтому попыток несколько.
-fn rename(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn rename(from: &Path, to: &Path) -> io::Result<()> {
     for _ in 0..10 {
         if fs::rename(from, to).is_ok() {
             return Ok(());
@@ -289,7 +450,7 @@ fn rename(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
 }
 
-fn remove(path: &Path) -> io::Result<()> {
+pub(crate) fn remove(path: &Path) -> io::Result<()> {
     let result = if path.is_dir() {
         fs::remove_dir_all(path)
     } else {
@@ -302,10 +463,15 @@ fn remove(path: &Path) -> io::Result<()> {
 }
 
 /// Запущенный exe Windows переименовать даёт, а открыть на запись — нет: по этому и видно, что
-/// игра открыта.
+/// игра открыта. Лаунчер, который сам ставит обновление, себе не мешает: его exe отодвигают.
 fn check_closed(dir: &Path) -> Result<(), String> {
+    let own = std::env::current_exe().ok();
     for name in [GAME, LAUNCHER] {
-        match OpenOptions::new().write(true).open(dir.join(name)) {
+        let path = dir.join(name);
+        if own.as_ref() == Some(&path) {
+            continue;
+        }
+        match OpenOptions::new().write(true).open(path) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(explain(&e)),
             _ => {}
         }
@@ -313,7 +479,7 @@ fn check_closed(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Второй загрузчик в той же папке ждёт. Файл-замок исчезает сам, даже если загрузчик убили.
+/// Второй загрузчик или лаунчер в той же папке ждёт. Файл-замок исчезает сам, даже если их убили.
 fn lock(dir: &Path) -> Result<File, String> {
     const DELETE_ON_CLOSE: u32 = 0x0400_0000;
     OpenOptions::new()
@@ -324,7 +490,7 @@ fn lock(dir: &Path) -> Result<File, String> {
         .custom_flags(DELETE_ON_CLOSE)
         .open(dir.join(".update.lock"))
         .map_err(|e| match e.raw_os_error() {
-            Some(SHARING_VIOLATION) => "Игру уже обновляет другой загрузчик. Подождите его.".into(),
+            Some(SHARING_VIOLATION) => "Игра уже обновляется в другом окне. Подождите.".into(),
             _ => explain(&e),
         })
 }
@@ -340,14 +506,14 @@ fn holds_strange_files(dir: &Path) -> bool {
 }
 
 /// Ошибка диска простыми словами.
-fn explain(error: &io::Error) -> String {
+pub(crate) fn explain(error: &io::Error) -> String {
     match error.kind() {
         _ if error.raw_os_error() == Some(SHARING_VIOLATION) => {
             "Файлы игры заняты. Закройте игру и повторите.".into()
         }
         io::ErrorKind::StorageFull => "На диске не хватает места.".into(),
         io::ErrorKind::PermissionDenied => "Windows не даёт менять файлы игры. Закройте игру и \
-             её папку, а если не поможет — переложите загрузчик, например, на рабочий стол."
+             её папку, а если не поможет — переложите её, например, на рабочий стол."
             .into(),
         _ => format!("Не получилось записать файлы игры: {error}"),
     }

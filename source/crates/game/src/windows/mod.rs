@@ -1,10 +1,10 @@
-//! Большие окна партии: «Бизнес» (F), «Города» (G), «Банк» (B), «Сводки» (R), «Новости» (N) и
-//! «Настройки». Открываются кнопками слева под верхней
+//! Большие окна партии: «Бизнес» (F), «Города» (G), «Банк» (B), «Сводки» (R), «Менеджеры» (H),
+//! «Новости» (N) и «Настройки». Открываются кнопками слева под верхней
 //! строкой, закрываются крестиком, Esc или той же кнопкой.
 //!
 //! Ивент компании выскакивает поверх них: [`event`]. Рядом с кнопками открывается разведка: [`prospect`].
 //!
-//! Содержимое собирают `contents` модулей [`business`], [`cities`], [`exchange`], [`reports`] и [`news`] из последнего снимка, вид —
+//! Содержимое собирают `contents` модулей [`business`], [`cities`], [`exchange`], [`reports`], [`managers`] и [`news`] из последнего снимка, вид —
 //! [`crate::lines`]. Экономику окна меняют только командами.
 
 pub mod accounts;
@@ -16,6 +16,7 @@ mod demo;
 pub mod event;
 pub mod exchange;
 mod hour;
+pub mod managers;
 pub mod news;
 mod property;
 pub mod prospect;
@@ -53,6 +54,7 @@ pub enum Kind {
     Cities,
     Bank,
     Reports,
+    Managers,
     News,
     Settings,
 }
@@ -66,6 +68,7 @@ pub enum Action {
     City(cities::Deed),
     Exchange(exchange::Deed),
     Report(reports::Deed),
+    Manager(managers::Deed),
     /// Вкладка новостей и её страница.
     News(news::Tab, usize),
     Event(event::Deed),
@@ -108,6 +111,7 @@ pub struct Windows {
     pub cities: cities::State,
     pub exchange: exchange::State,
     pub reports: reports::State,
+    pub managers: managers::State,
     pub news: (news::Tab, usize),
     pub event: event::State,
     pub prospect: prospect::State,
@@ -194,6 +198,17 @@ impl Windows {
             // эти два меняют не окна: их выполняет `clicks`
             Action::Person | Action::Pref(_) => {}
             Action::Report(deed) => self.reports.act(deed),
+            Action::Manager(managers::Deed::Unit(at)) => {
+                self.manage(at.building);
+                self.business.slot = Some(at.slot);
+            }
+            Action::Manager(deed) => {
+                self.status = None;
+                if let Some(command) = self.managers.act(deed) {
+                    self.waiting = Some(Waiting::Reply);
+                    send(command);
+                }
+            }
             Action::News(tab, page) => self.news = (tab, page),
             Action::Event(deed) => {
                 if let Some(command) = self.event.act(deed) {
@@ -274,9 +289,7 @@ impl Plugin for WindowsPlugin {
             .add_systems(
                 PreUpdate,
                 (
-                    close_event
-                        .after(bevy::input::InputSystems)
-                        .before(lines::typing),
+                    close_event.after(crate::chat::typing).before(lines::typing),
                     keys.after(lines::typing),
                 )
                     .run_if(resource_exists::<Session>),
@@ -309,7 +322,7 @@ const WIDTH: f32 = 1144.0;
 const HEIGHT: f32 = 636.0;
 /// Шапка окна с рисунком раздела.
 const BANNER: f32 = 60.0;
-const RIGHT_WIDTH: [f32; 6] = [566.0, 344.0, 540.0, 350.0, 400.0, 540.0];
+const RIGHT_WIDTH: [f32; 7] = [566.0, 344.0, 540.0, 350.0, 440.0, 400.0, 540.0];
 
 #[derive(Component)]
 struct Root;
@@ -421,10 +434,11 @@ fn spawn(mut commands: Commands, assets: Res<AssetServer>) {
         Node {
             position_type: PositionType::Absolute,
             left: px(14),
-            top: px(TOP + 48.0),
+            top: px(TOP + 42.0),
             width: px(96),
             flex_direction: FlexDirection::Column,
-            row_gap: px(8),
+            // с кнопкой ивента столбец кончается над слоями карты
+            row_gap: px(4),
             ..default()
         },
     ));
@@ -442,7 +456,7 @@ fn close_event(mut keys: ResMut<ButtonInput<KeyCode>>, mut windows: ResMut<Windo
     }
 }
 
-/// F, G, B, R и N открывают окна. Esc закрывает верхнее — мини-игру, окно, персонажа, разведку — и
+/// F, G, B, R, H и N открывают окна. Esc закрывает верхнее — мини-игру, окно, персонажа, разведку — и
 /// дальше не идёт.
 fn keys(
     mut keys: ResMut<ButtonInput<KeyCode>>,
@@ -468,6 +482,9 @@ fn keys(
     }
     if keys.just_pressed(KeyCode::KeyR) {
         windows.toggle(Kind::Reports);
+    }
+    if keys.just_pressed(KeyCode::KeyH) {
+        windows.toggle(Kind::Managers);
     }
     if keys.just_pressed(KeyCode::KeyN) {
         windows.toggle(Kind::News);
@@ -628,6 +645,7 @@ struct Place {
     bank: Option<di_core::finance::Bank>,
     banks: (bank::Place, bank::Kind),
     report: (reports::Tab, Option<CityId>, usize),
+    manager: Option<di_core::managers::Role>,
     place: Option<di_core::BuildingId>,
     product: Option<di_core::Product>,
     news: (news::Tab, usize),
@@ -716,6 +734,13 @@ fn refresh(
             format!("Сводки · {}", game.company().name),
             reports::contents(&country.0, game, &windows.reports),
         ),
+        Kind::Managers => (
+            format!(
+                "Менеджеры · у вас {}",
+                di_core::format::money(game.company().cash)
+            ),
+            managers::contents(&country.0, game, &windows.managers),
+        ),
         Kind::News => (
             "Новости".into(),
             news::contents(&country.0, game, windows.news),
@@ -733,7 +758,7 @@ fn refresh(
             (Kind::Bank, _) => "bank",
             (Kind::Reports, _) => "report",
             (Kind::News, _) => "news",
-            (Kind::Settings, _) => "company",
+            (Kind::Managers | Kind::Settings, _) => "company",
         },
         small: false,
     };
@@ -772,6 +797,7 @@ fn refresh(
             stock: exchange.stock,
             bank: exchange.bank.viewed,
             report: (reports.tab, None, 0),
+            manager: Some(windows.managers.role),
             place: reports.place,
             product: reports.product,
             business: (business.building, business.slot, business.tab),
@@ -869,6 +895,7 @@ fn tools(
             window(Kind::Cities, "Города\nG", Sticker::City),
             window(Kind::Bank, "Банк\nB", Sticker::Bank),
             window(Kind::Reports, "Сводки\nR", Sticker::Money),
+            window(Kind::Managers, "Менеджеры\nH", Sticker::Chart),
             window(Kind::News, "Новости\nN", Sticker::Bond),
             (
                 "Разведка\nнедр".into(),
@@ -906,10 +933,10 @@ fn tools(
                     UiTransform::from_rotation(Rot2::degrees(-10.)),
                     Node {
                         position_type: PositionType::Absolute,
-                        left: px(-10),
-                        top: px(-8),
-                        width: px(28),
-                        height: px(28),
+                        left: px(-13),
+                        top: px(-6),
+                        width: px(26),
+                        height: px(26),
                         ..default()
                     },
                 ));

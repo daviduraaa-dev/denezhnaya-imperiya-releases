@@ -2,7 +2,7 @@
 //! Кнопки настоящие, поэтому работают Tab, Enter, пробел и программы чтения с экрана.
 #![allow(unsafe_code)]
 
-use crate::sys::wide;
+use di_loader::sys::wide;
 use std::{
     mem, ptr,
     sync::{

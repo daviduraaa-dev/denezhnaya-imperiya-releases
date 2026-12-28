@@ -212,7 +212,7 @@ impl screen::Layout {
         self.button(p, Action::Page(Page::Join), "Подключиться", true);
         self.note(
             p,
-            "Партию считает и хранит компьютер хозяина. Время у всех общее: ×1 без паузы.",
+            "Партию считает и хранит компьютер хозяина. Он же задаёт всем скорость и паузу.",
         );
         self.button(p, Action::Page(Page::Home), "Назад", false);
     }

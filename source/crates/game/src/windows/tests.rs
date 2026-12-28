@@ -8,12 +8,13 @@ use di_core::{
     command::{Finance, Location, UnitAction},
     country::{Profile, Tier},
     finance::{Npc, Side, Stock, TariffPart},
+    managers::{Limit, Role},
 };
 
 use super::{
-    Action, Line, Windows, cities, city_of_character, event,
+    Action, Kind, Line, Windows, cities, city_of_character, event,
     exchange::{self, Trade},
-    news, prospect, reports,
+    managers, news, prospect, reports,
 };
 use crate::lines::{Field, Typed};
 
@@ -569,7 +570,7 @@ fn an_event_pops_up_once_and_shows_its_result() {
     assert!(!windows.event.is_open());
 }
 
-/// Менеджеров нанимают из окна мелкого ивента: он тут же решается, и видно, кто его решил.
+/// Управляющего делами нанимают из окна мелкого ивента: он тут же решается, и видно, кто его решил.
 #[test]
 fn managers_are_hired_from_the_event_window() {
     let mut game = eventful(1);
@@ -583,18 +584,94 @@ fn managers_are_hired_from_the_event_window() {
     let mut windows = Windows::default();
     windows.event.follow(&game);
     let page = |game: &Game, windows: &Windows| words(&event::contents(&MAP, game, &windows.event));
-    assert!(page(&game, &windows).contains("Нанять менеджеров"));
-    let hire = |on| Action::Event(event::Deed::Managers(on));
+    assert!(page(&game, &windows).contains("Нанять управляющего делами"));
+    let hire = |on| Action::Manager(managers::Deed::Hire(Role::Affairs, on));
     press(&mut windows, &mut game, hire(true)).unwrap().unwrap();
     windows.event.follow(&game);
-    assert!(page(&game, &windows).contains("Решили менеджеры"));
+    assert!(page(&game, &windows).contains("Решил управляющий делами"));
     let news = |game: &Game| news::contents(&MAP, game, (news::Tab::Company, 0));
-    assert!(words(&news(&game).left).contains("Решили менеджеры"));
-    assert!(words(&news(&game).right).contains("Уволить менеджеров"));
+    assert!(words(&news(&game).left).contains("Решил управляющий делами"));
+    assert!(words(&news(&game).right).contains("Нанято 1 из 5"));
+    let journal = managers::contents(&MAP, &game, &windows.managers).left;
+    assert!(words(&journal).contains("Управляющий делами ·"));
     press(&mut windows, &mut game, hire(false))
         .unwrap()
         .unwrap();
-    assert!(words(&news(&game).right).contains("Нанять менеджеров"));
+    assert!(words(&news(&game).right).contains("можно поручить им"));
+}
+
+/// Наём, пределы, журнал и увольнение — из окна «Менеджеры».
+#[test]
+fn managers_window_hires_limits_and_shows_the_journal() {
+    let mut game = Game::new(&MAP, 7);
+    game.world.companies[0].cash = 5_000_000.0;
+    let mut windows = Windows::default();
+    windows.act(Action::Toggle(Kind::Managers), &game, |_| {});
+    let page = |game: &Game, windows: &Windows| {
+        let all = managers::contents(&MAP, game, &windows.managers);
+        [words(&all.left), words(&all.right)]
+    };
+    let role = |r| Action::Manager(managers::Deed::Select(r));
+    press(&mut windows, &mut game, role(Role::Prices));
+    let [left, right] = page(&game, &windows);
+    assert!(left.contains("Пока пусто") && right.contains("нужны торговые залы"));
+    let built = (0..MAP.plot_count()).map(PlotId).any(|plot| {
+        let key = "grocery".into();
+        let command = Command::BuildTemplate {
+            plot,
+            key,
+            style: 0,
+        };
+        game.apply(&MAP, command, Duration::ZERO).is_ok()
+    });
+    assert!(built);
+    for &r in Role::ALL {
+        press(&mut windows, &mut game, role(r));
+        let [_, right] = page(&game, &windows);
+        assert!(right.contains(r.def().does) && !right.contains("нечего вести"));
+        let hire = Action::Manager(managers::Deed::Hire(r, true));
+        assert!(right.contains(&format!("{hire:?}")));
+        press(&mut windows, &mut game, hire).unwrap().unwrap();
+        assert!(page(&game, &windows)[1].contains("Работает с"));
+    }
+    // предел из поля и кнопкой
+    let mut sent = Vec::new();
+    let field = Field::Limit(Limit::Reserve);
+    assert!(windows.typed(&typed(field, "$90 000 000"), |c| sent.push(c)));
+    let command = sent.pop().unwrap();
+    game.apply(&MAP, command, Duration::ZERO).unwrap();
+    let pool = TaskPool::new();
+    game.run_day(&MAP, &pool);
+    let [left, right] = page(&game, &windows);
+    assert!(left.contains("ждёт денег") && right.contains("ниже предела"));
+    let any = Action::Manager(managers::Deed::Limit(Limit::Reserve, 0.0));
+    press(&mut windows, &mut game, any).unwrap().unwrap();
+    for _ in 0..90 {
+        game.run_day(&MAP, &pool);
+    }
+    let log = &game.company().managers.log;
+    let (count, at) = (log.len(), log.last().unwrap().at);
+    assert!(count > 8);
+    let [first, _] = page(&game, &windows);
+    press(
+        &mut windows,
+        &mut game,
+        Action::Manager(managers::Deed::Page(1)),
+    );
+    assert_ne!(first, page(&game, &windows)[0]);
+    // страницы за концом журнала нет
+    windows.managers.page = 99;
+    page(&game, &windows);
+    press(
+        &mut windows,
+        &mut game,
+        Action::Manager(managers::Deed::Unit(at)),
+    );
+    assert_eq!(windows.open, Some(Kind::Business));
+    assert_eq!(windows.business.slot, Some(at.slot));
+    let fire = Action::Manager(managers::Deed::Hire(Role::Prices, false));
+    press(&mut windows, &mut game, fire).unwrap().unwrap();
+    assert!(page(&game, &windows)[1].contains("Нанять"));
 }
 
 #[test]

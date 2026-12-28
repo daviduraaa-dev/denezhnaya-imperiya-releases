@@ -14,7 +14,7 @@ use bevy::{
     picking::{events::PointerClick, hover::HoverMap},
     prelude::*,
 };
-use di_core::{BuildingId, Product, UnitRef, finance::TariffPart};
+use di_core::{BuildingId, Product, UnitRef, finance::TariffPart, managers::Limit};
 
 use crate::art::Art;
 use crate::graph::Graph;
@@ -102,6 +102,8 @@ pub enum Field {
     Salary(UnitRef),
     /// Аренда помещения, $ в месяц.
     Rent(BuildingId),
+    /// Предел для менеджеров.
+    Limit(Limit),
 }
 
 impl Field {
@@ -345,7 +347,8 @@ fn scroll(
         .find(|&e| roots.contains(e));
     if let Some((mut position, node)) = root.and_then(|e| roots.get_mut(e).ok()) {
         let hidden = (node.content_size().y - node.size().y) * node.inverse_scale_factor;
-        position.0.y = (position.0.y - lines).clamp(0.0, hidden.max(0.0));
+        // «до самого низа» задают числом больше высоты: сначала вернуть его в пределы
+        position.0.y = (position.0.y.min(hidden) - lines).clamp(0.0, hidden.max(0.0));
     }
 }
 

@@ -12,6 +12,7 @@ use crate::company::Shipment;
 use crate::cosmetics::{CosmeticId, Decor, Looks, Skin};
 use crate::country::HaulierId;
 use crate::finance::Reply;
+use crate::managers::{Limit, Role};
 use crate::settings::Settings;
 use crate::setup::Setup;
 use crate::{
@@ -72,8 +73,10 @@ pub enum Command {
     },
     /// Ответить на ивент компании: его номер и номер ответа с нуля.
     Decide(u32, u8),
-    /// Нанять менеджеров для мелких ивентов или уволить.
-    Managers(bool),
+    /// Нанять менеджера или уволить.
+    Manager(Role, bool),
+    /// Задать менеджерам предел.
+    ManagerLimit(Limit, f64),
 }
 
 /// Реальные часы с начала сеанса. Перерыв между сменами не зависит от ускорения мира.
@@ -103,7 +106,7 @@ pub struct Seat {
     #[serde(skip)]
     cooldowns: Cooldowns,
     /// К клиентам не уходит.
-    token: Token,
+    pub(crate) token: Token,
     /// День мира, когда игрок вышел.
     left: u32,
 }
@@ -230,6 +233,7 @@ impl Game {
         here.push(self.player);
         let turn = self.world.cities.day as usize % here.len();
         self.world.affairs_day(country, here[turn]);
+        self.managers_day(country);
         for n in 0..=self.seats.len() {
             self.swap(n);
             // после банкротства игрок начинает заново
@@ -329,10 +333,10 @@ impl Game {
         if self.world.companies[player.index()].away {
             return Err("Игрок не в партии".into());
         }
-        if matches!(
-            action,
-            Command::Speed(_) | Command::Vsync(_) | Command::Settings { .. }
-        ) {
+        if let Command::Speed(_) = action {
+            return Err("Скорость времени и паузу меняет только хозяин партии".into());
+        }
+        if matches!(action, Command::Vsync(_) | Command::Settings { .. }) {
             return Err("Это меняет только хозяин партии".into());
         }
         self.swap(seat);
@@ -417,7 +421,8 @@ impl Game {
                 Ok("Настройки сохранены".into())
             }
             Decide(event, choice) => self.world.decide(self.player, event, choice),
-            Managers(hired) => self.world.set_managers(self.player, hired),
+            Manager(role, hire) => self.set_manager(country, role, hire),
+            ManagerLimit(limit, value) => self.set_limit(limit, value),
         };
         if reply.is_ok() {
             self.check_location();
@@ -473,5 +478,24 @@ impl Game {
         };
         self.player = player;
         reply
+    }
+
+    /// Решение менеджера: изменения отдела с теми же проверками, что у игрока, все или ни одного.
+    pub(crate) fn apply_manager(
+        &mut self,
+        country: &Country,
+        company: CompanyId,
+        at: UnitRef,
+        actions: Vec<UnitAction>,
+    ) -> bool {
+        let player = std::mem::replace(&mut self.player, company);
+        let before = self.company().unit(at).cloned();
+        let mut actions = actions.into_iter();
+        let done = actions.all(|a| self.edit_unit(country, at, a).is_ok());
+        if !done && let (Some(old), Some(unit)) = (before, self.owner().unit_mut(at)) {
+            *unit = old;
+        }
+        self.player = player;
+        done
     }
 }

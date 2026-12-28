@@ -11,9 +11,10 @@ use di_core::{
     affairs::{By, Choice, EventId, Open, Outcome, Resolved, Scene, Sector, capital},
     clock::Speed,
     format::money,
+    managers::Role,
 };
 
-use super::{Action, Line, WindowSystems, Windows};
+use super::{Action, Line, WindowSystems, Windows, managers};
 use crate::city::{
     GameCountry,
     simulation::{ActionReply, Current, SaveState, Session},
@@ -30,8 +31,6 @@ pub enum Deed {
     Choose(u8),
     /// Отложить ивент или закрыть итог.
     Close,
-    /// Нанять менеджеров или уволить.
-    Managers(bool),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -47,6 +46,8 @@ pub struct State {
     /// Ответ отправлен, экономика его ещё не приняла.
     sent: bool,
     refusal: Option<String>,
+    /// Время общее с друзьями.
+    shared: bool,
 }
 
 impl State {
@@ -71,7 +72,6 @@ impl State {
                 self.shown = None;
                 None
             }
-            Deed::Managers(hired) => Some(Command::Managers(hired)),
         }
     }
 
@@ -269,30 +269,32 @@ fn question(country: &Country, game: &Game, open: &Open, state: &State) -> Vec<L
     }
     let left = open.deadline().saturating_sub(game.world.cities.day);
     out.push(Line::Heading(format!("На ответ: {}", days(left))));
+    if state.shared {
+        out.push(Line::Note(
+            "Время общее, но на ответ есть не меньше 40 секунд при любой скорости.".into(),
+        ));
+    }
     out.push(Line::Note(format!(
         "Потом ответ выберется случайно. Репутация сейчас: {:.0} из 100.",
         company.affairs.reputation.floor()
     )));
-    if company.affairs.managers {
+    if company.managers.get(Role::Affairs).is_none() {
+        if !def.major() {
+            let label = "Нанять управляющего делами: мелкое решит он";
+            out.push(managers::hire(game, Role::Affairs, label));
+        }
+    } else if def.major() {
         out.push(Line::Note(
-            "Это крупный ивент: такие менеджеры оставляют вам.".into(),
+            "Это крупный ивент: такие управляющий делами оставляет вам.".into(),
         ));
-    } else if !def.major() {
-        out.push(hire(game, "Нанять менеджеров: мелкое решат они"));
+    } else {
+        out.push(Line::Note(
+            "Управляющему делами не хватило денег сверх предела, который вы задали.".into(),
+        ));
     }
     let later = Action::Event(Deed::Close);
     out.push(Line::Button("Решить позже".into(), later, Tone::Template));
     out
-}
-
-/// Кнопка найма с ценой.
-pub fn hire(game: &Game, label: &str) -> Line {
-    let pay = money(game.company().managers_pay());
-    Line::Button(
-        format!("{label}  ·  наём {pay}, потом столько же в месяц"),
-        Action::Event(Deed::Managers(true)),
-        Tone::Template,
-    )
 }
 
 /// Чем закончился ивент.
@@ -302,7 +304,7 @@ fn result(country: &Country, game: &Game, solved: &Resolved) -> Vec<Line> {
     let how = match solved.by {
         By::Player => "Ваш ответ",
         By::Chance => "Срок вышел, ответ выбран случайно",
-        By::Managers => "Решили менеджеры",
+        By::Managers => "Решил управляющий делами",
     };
     out.push(Line::Text(format!("{how}: {}", solved.choice().label)));
     out.push(Line::Text(outcome.text.into()));
@@ -409,6 +411,7 @@ fn spawn(mut commands: Commands) {
 fn follow(
     mut windows: ResMut<Windows>,
     current: Res<Current>,
+    session: Option<Res<Session>>,
     mut replies: MessageReader<ActionReply>,
 ) {
     let Some(snapshot) = &current.0 else { return };
@@ -418,6 +421,7 @@ fn follow(
         next.sent = false;
         next.refusal = refusal;
     }
+    next.shared = session.is_some_and(|s| s.is_shared());
     next.follow(&snapshot.game);
     // окна перерисовываются, только если что-то изменилось
     if next != windows.event {
@@ -431,27 +435,33 @@ fn pause(
     current: Res<Current>,
     session: Option<Res<Session>>,
     mut state: ResMut<SaveState>,
+    mut inherited: Local<Option<bool>>,
 ) {
     let (Some(snapshot), Some(session)) = (&current.0, session) else {
+        *inherited = None;
         return;
     };
-    // время общее с друзьями: окно его не останавливает
-    if session.is_shared() {
-        if windows.event.paused {
-            windows.event.paused = false;
-        }
+    if session.is_guest() {
         return;
     }
+    // время общее с друзьями: окно его не останавливает, но паузу, с которой партия открылась,
+    // после ответа снимает, как и в одиночной игре
+    let shared = session.is_shared();
+    let stood = snapshot.pace.selected == Speed::Paused;
+    let inherited = inherited.get_or_insert(stood);
+    *inherited &= stood;
     let (event, pace) = (&windows.event, snapshot.pace);
     let open = &snapshot.game.company().affairs.open;
     let asks = event
         .shown
         .is_some_and(|id| open.iter().any(|o| o.id == id));
     if asks && !event.paused {
-        if pace.selected != Speed::Paused {
-            session.send(Command::Speed(state.toggle_pause(pace)));
-            windows.event.paused = true;
-        } else if !event.by_hand {
+        if !stood {
+            if !shared {
+                session.send(Command::Speed(state.toggle_pause(pace)));
+                windows.event.paused = true;
+            }
+        } else if !event.by_hand && (!shared || *inherited) {
             // партия, сохранённая с открытым ивентом, уже стоит: после ответа время пойдёт.
             // Паузу самого игрока окно не снимает
             windows.event.paused = true;

@@ -146,7 +146,7 @@ impl Journal {
             .flat_map(|day| &day.goods)
             .filter(|g| g.building == building && g.product == product);
         let (n, paid) = goods.fold((0.0, 0.0), |(n, paid), g| (n + g.bought, paid + g.paid));
-        (n > 0.0).then(|| paid / n)
+        (n > 0.0).then_some(paid / n)
     }
 
     fn close(&mut self, day: u32, turnover: Turnover, buildings: &[OwnedBuilding]) {

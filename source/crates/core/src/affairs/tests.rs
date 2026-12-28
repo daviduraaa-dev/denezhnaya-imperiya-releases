@@ -432,7 +432,8 @@ fn managers_solve_small_events_well_and_leave_the_big_ones() {
         .collect();
     let major = all.iter().filter(|e| e.def().major()).count();
     assert!((10..30).contains(&major), "{major} из {}", all.len());
-    let hire = |g: &mut Game, on| g.apply(&MAP, Command::Managers(on), Duration::ZERO);
+    let hire =
+        |g: &mut Game, on| g.apply(&MAP, Command::Manager(Role::Affairs, on), Duration::ZERO);
     assert!(hire(&mut g, false).is_err());
     // пока менеджеров нет, ждут все ивенты; после найма мелкий решается сразу
     let small = *all.iter().find(|e| !e.def().major()).unwrap();
@@ -440,21 +441,23 @@ fn managers_solve_small_events_well_and_leave_the_big_ones() {
     g.world.affairs_day(&MAP, PLAYER);
     assert_eq!(g.company().affairs.open.len(), 1);
     // наём стоит месячной зарплаты: нанять даром на минуту нельзя
-    let fee = g.company().managers_pay();
+    let fee = g.company().manager_pay(Role::Affairs);
     g.world.companies[0].cash = fee - 1.0;
-    assert!(hire(&mut g, true).is_err() && !g.company().affairs.managers);
+    assert!(hire(&mut g, true).is_err() && !g.company().managers.any());
     g.world.companies[0].cash = fee * 1000.0;
     hire(&mut g, true).unwrap();
     assert!(g.company().affairs.open.is_empty());
     let solved = g.company().affairs.log.last().unwrap().money;
     assert!((g.company().cash - (fee * 999.0 + solved)).abs() < 1e-6);
     assert!(hire(&mut g, true).is_err());
+    // второй раз денег хватает только на зарплату
     for cash in [50_000_000.0, 0.0] {
         for &event in &all {
             g.world.companies[0].affairs.reputation = 60.0;
-            g.world.companies[0].cash = cash;
             let id = open(&mut g, event);
-            let pay = g.company().managers_pay() / 30.0;
+            let pay = g.company().manager_pay(Role::Affairs) / 30.0;
+            let cash = cash + pay;
+            g.world.companies[0].cash = cash;
             g.world.affairs_day(&MAP, PLAYER);
             let c = &mut g.world.companies[0];
             let name = event.def().name;
@@ -468,7 +471,7 @@ fn managers_solve_small_events_well_and_leave_the_big_ones() {
             assert_eq!((last.id, last.by, last.lucky), (id, By::Managers, true));
             assert!((c.cash - (cash - pay + last.money)).abs() < 1e-6);
             assert!(c.notices.last().unwrap().contains(name));
-            if cash > 0.0 {
+            if cash > pay {
                 let o = last.outcome();
                 assert!(
                     o.reputation + o.money + o.brand >= 0.0,
@@ -497,7 +500,8 @@ fn managers_solve_small_events_well_and_leave_the_big_ones() {
     assert_eq!(g.company().affairs.open.len(), 1);
 }
 
-/// Партии без менеджеров пишутся прежней версией, с ними — новой, и обе открываются.
+/// Партии без менеджеров пишутся прежней версией, с ними — новой, и обе открываются. Версия 6, где
+/// менеджеры решали только мелкие ивенты, тоже.
 #[test]
 fn managers_are_saved_and_old_saves_stay_readable() {
     let dir = std::env::temp_dir().join(format!("di-managers-{}", std::process::id()));
@@ -524,11 +528,24 @@ fn managers_are_saved_and_old_saves_stay_readable() {
         postcard::to_allocvec(&(By::Player, By::Chance)).unwrap(),
         old
     );
-    g.apply(&MAP, Command::Managers(true), Duration::ZERO)
+    // так писала версия 6: в конце — список «наняты ли»
+    let path = store.path(Slot::FIRST);
+    let mut data = std::fs::read(&path).unwrap().split_off(12);
+    data.extend(postcard::to_allocvec(&vec![true]).unwrap());
+    let mut old = b"DIWS".to_vec();
+    old.extend(6u32.to_le_bytes());
+    old.extend(crc32fast::hash(&data).to_le_bytes());
+    old.extend(data);
+    std::fs::write(&path, old).unwrap();
+    let six = store.load(Slot::FIRST, &MAP).unwrap().unwrap().game;
+    let managers = &six.company().managers;
+    assert!(managers.get(Role::Affairs).unwrap().working && managers.get(Role::Buyer).is_none());
+    assert!(six.company().affairs == g.company().affairs);
+    g.apply(&MAP, Command::Manager(Role::Affairs, true), Duration::ZERO)
         .unwrap();
     check(&g);
-    assert_eq!(version(), 6);
-    assert!(store.path(Slot::FIRST).with_added_extension("v4").exists());
+    assert_eq!(version(), 7);
+    assert!(path.with_added_extension("v6").exists());
     std::fs::remove_dir_all(dir).unwrap();
 }
 

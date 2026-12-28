@@ -1,10 +1,11 @@
 //! Версионные локальные сохранения. Все операции с диском выполняются на IoTaskPool.
 //! Временный файл лежит в каталоге ячейки, поэтому замена не пересекает границы дисков.
 
-use crate::affairs::{Affairs, By, Campaign};
+use crate::affairs::{Affairs, Campaign};
 use crate::clock::Speed;
 use crate::command::Location;
-use crate::{Country, Game};
+use crate::managers::{self, Managers};
+use crate::{Company, Country, Game};
 use std::fs::{self, File};
 use std::io::{self, Error, ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -15,8 +16,10 @@ const MAGIC: &[u8; 4] = b"DIWS";
 /// 4: в конце — имя хозяина и другие игроки сетевой партии ([`Game::seats`]).
 /// 5: то же самое, но со скоростью «Максимум», которой прежние сборки не знают. Остальные партии
 /// пишутся версией 4, и прежняя сборка их откроет.
-/// 6: в самом конце — у каких компаний есть менеджеры. Так пишутся только партии, где их нанимали.
-pub const VERSION: u32 = 6;
+/// 6: в самом конце — у каких компаний есть менеджеры: тогда они решали только мелкие ивенты.
+/// 7: вместо этого — [`Managers`] каждой компании. Так пишутся только партии, где менеджеров нанимали
+/// или меняли их пределы.
+pub const VERSION: u32 = 7;
 const OLD: u32 = 2;
 const HEADER: usize = 12;
 
@@ -73,9 +76,9 @@ fn encode(game: &Game) -> io::Result<Vec<u8>> {
     };
     let players = (&game.nickname, &game.seats);
     let mut data = postcard::to_allocvec(&(game, tail, players)).map_err(Error::other)?;
-    let managed = |a: &Affairs| a.managers || a.log.iter().any(|r| r.by == By::Managers);
-    let version = if world.companies.iter().any(|c| managed(&c.affairs)) {
-        let managers: Vec<_> = world.companies.iter().map(|c| c.affairs.managers).collect();
+    let managed = |c: &Company| c.managers != Managers::default() || managers::solved(c) > 0;
+    let version = if world.companies.iter().any(managed) {
+        let managers: Vec<_> = world.companies.iter().map(|c| &c.managers).collect();
         data.extend(postcard::to_allocvec(&managers).map_err(Error::other)?);
         VERSION
     } else {
@@ -131,13 +134,27 @@ fn decode(bytes: &[u8]) -> io::Result<Game> {
         }
     }
     if version > 5 {
-        let managers: Vec<bool>;
-        (managers, rest) = postcard::take_from_bytes(rest).map_err(unreadable)?;
-        if managers.len() != game.world.companies.len() {
+        let world = &mut game.world;
+        let managers: Vec<Managers>;
+        if version == 6 {
+            let hired: Vec<bool>;
+            (hired, rest) = postcard::take_from_bytes(rest).map_err(unreadable)?;
+            let day = world.cities.day;
+            let old = |(hired, c): (bool, &Company)| match hired {
+                true => Managers::from_old(day, managers::solved(c)),
+                false => Managers::default(),
+            };
+            let same = hired.len() == world.companies.len();
+            let all = hired.into_iter().zip(&world.companies).map(old);
+            managers = if same { all.collect() } else { Vec::new() };
+        } else {
+            (managers, rest) = postcard::take_from_bytes(rest).map_err(unreadable)?;
+        }
+        if managers.len() != world.companies.len() {
             return Err(invalid("Менеджеры записаны не для всех компаний"));
         }
-        for (company, hired) in game.world.companies.iter_mut().zip(managers) {
-            company.affairs.managers = hired;
+        for (company, managers) in world.companies.iter_mut().zip(managers) {
+            company.managers = managers;
         }
     }
     if !rest.is_empty() {
@@ -176,6 +193,7 @@ pub(crate) fn validate(game: &Game, country: &Country) -> io::Result<()> {
             .is_none_or(|id| id.index() < country.cities.len())
         && w.companies.iter().all(|c| {
             c.cash.is_finite()
+                && c.managers.valid(country)
                 && c.energy.is_finite()
                 && c.buildings.windows(2).all(|p| p[0].id < p[1].id)
                 && c.buildings.iter().all(|b| {

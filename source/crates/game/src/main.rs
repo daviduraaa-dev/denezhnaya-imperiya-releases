@@ -13,6 +13,7 @@
 
 mod art;
 mod bench;
+mod chat;
 mod city;
 mod crowd;
 mod display;
@@ -47,7 +48,7 @@ use bevy::{
 use di_game::lobby::{LobbyPlugin, Preferences};
 
 /// Ключи, с которыми меню не показывается: партия или проверка открываются сразу.
-const DIRECT: [&str; 31] = [
+const DIRECT: [&str; 32] = [
     "--direct",
     "--slot",
     "--city",
@@ -68,6 +69,7 @@ const DIRECT: [&str; 31] = [
     "--demo-reports",
     "--demo-prospect",
     "--demo-events",
+    "--demo-managers",
     "--demo-hour",
     "--demo-toon",
     "--demo-crowd",
@@ -82,6 +84,10 @@ const DIRECT: [&str; 31] = [
 ];
 
 fn main() -> AppExit {
+    // Обновление оборвалось, и лаунчера может не быть на месте: прежнюю версию вернёт игра.
+    if di_game::lobby::repaired() {
+        return AppExit::Success;
+    }
     // `--net-wait` — прогон окон в чужой партии: к ней идут через меню
     let direct = std::env::args().any(|a| DIRECT.contains(&a.as_str()))
         && !std::env::args().any(|a| a == "--net-wait");
@@ -154,6 +160,7 @@ fn main() -> AppExit {
             (
                 hud::HudPlugin,
                 network::NetworkPlugin,
+                chat::ChatPlugin,
                 notices::NoticesPlugin,
             ),
             lines::LinesPlugin,

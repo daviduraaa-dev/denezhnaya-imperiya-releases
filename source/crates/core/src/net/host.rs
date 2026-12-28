@@ -12,6 +12,7 @@ use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use super::chat::Chat;
 use super::parts::{Parts, pack, split};
 use super::*;
 use crate::simulation::{Door, Remote, Simulation};
@@ -45,6 +46,7 @@ struct Shared {
     /// отметило бы его вышедшим сразу после нового входа.
     guests: Mutex<Vec<Guest>>,
     places: Mutex<Places>,
+    chat: Mutex<Chat>,
     connections: AtomicUsize,
     /// Друзей в игре: отдельно от `guests`, чтобы окно и поиск не ждали чужого входа.
     online: AtomicUsize,
@@ -114,6 +116,7 @@ impl Host {
             nickname: nickname.clone(),
             guests: Mutex::default(),
             places: Mutex::default(),
+            chat: Mutex::default(),
             connections: AtomicUsize::new(0),
             online: AtomicUsize::new(0),
             sent: AtomicU64::new(0),
@@ -174,6 +177,42 @@ impl Host {
     pub fn places(&self, player: CompanyId) -> Vec<(CompanyId, Place)> {
         self.shared.places_without(player).1
     }
+
+    /// Последние строки чата.
+    pub fn chat(&self) -> Lines {
+        self.shared.chat.lock().unwrap().lines.clone()
+    }
+
+    /// Сообщение хозяина.
+    pub fn say(&self, text: &str) -> Result<(), String> {
+        let latest = self.shared.door.latest();
+        let player = latest.ok_or("Партия ещё загружается")?.game.player;
+        self.shared.say(player, text)
+    }
+
+    /// Запретить игроку чат или вернуть. Действует, пока партия открыта, и после возвращения игрока,
+    /// даже под другим именем.
+    pub fn mute(&self, player: CompanyId, on: bool) {
+        let (name, key) = self.shared.who(player);
+        let mut chat = self.shared.chat.lock().unwrap();
+        let changed = if on {
+            chat.muted.insert(key)
+        } else {
+            chat.muted.remove(&key)
+        };
+        if changed {
+            chat.tell(if on {
+                format!("Хозяин отключил чат игроку {name}")
+            } else {
+                format!("Хозяин вернул чат игроку {name}")
+            });
+        }
+    }
+
+    pub fn is_muted(&self, player: CompanyId) -> bool {
+        let (_, key) = self.shared.who(player);
+        self.shared.chat.lock().unwrap().muted.contains(&key)
+    }
 }
 
 impl Drop for Host {
@@ -228,6 +267,32 @@ impl Shared {
         let places = self.places.lock().unwrap();
         let list = places.list.iter().filter(|(id, _)| **id != player);
         (places.version, list.map(|(id, p)| (*id, *p)).collect())
+    }
+
+    /// Имя, под которым игрок записан в партии, и его ключ; у хозяина ключ нулевой.
+    fn who(&self, player: CompanyId) -> (String, Token) {
+        let latest = self.door.latest();
+        let seat = latest.as_ref().and_then(|s| {
+            let mut seats = s.game.seats.iter();
+            seats.find(|seat| seat.player == player)
+        });
+        seat.map_or((self.nickname.clone(), Token::default()), |s| {
+            (s.nickname.clone(), s.token)
+        })
+    }
+
+    fn say(&self, player: CompanyId, text: &str) -> Result<(), String> {
+        let (name, key) = self.who(player);
+        let mut chat = self.chat.lock().unwrap();
+        chat.say(key, (player, name), text)
+    }
+
+    fn visit(&self, player: CompanyId, what: &str) {
+        let (name, key) = self.who(player);
+        self.chat
+            .lock()
+            .unwrap()
+            .visit(key, format!("{name} {what}"));
     }
 }
 
@@ -301,6 +366,7 @@ fn serve(shared: &Arc<Shared>, mut stream: TcpStream) -> io::Result<()> {
     if let Some(i) = guests.iter().position(|g| Arc::ptr_eq(&g.outbox, &outbox)) {
         guests.remove(i);
         shared.gone(player, guests.len());
+        shared.visit(player, "больше не в игре");
         shared.door.insist(Remote::Leave(player));
     }
     outbox.close("");
@@ -381,6 +447,9 @@ fn enter(
         }
     }
     shared.online.store(guests.len(), Ordering::Relaxed);
+    if back.is_none() {
+        shared.visit(player, "теперь в игре");
+    }
     Ok((player, outbox))
 }
 
@@ -397,7 +466,7 @@ fn obey(
         budget = (budget + last.elapsed().as_secs_f64() * RATE).min(BURST);
         last = Instant::now();
         budget -= match message {
-            ToHost::Command(_) => 1.0,
+            ToHost::Command(_) | ToHost::Chat(_) => 1.0,
             _ => LIGHT,
         };
         if budget < 0.0 {
@@ -421,6 +490,11 @@ fn obey(
             }
             ToHost::Place(_) => return Err(invalid("Неверная точка персонажа")),
             ToHost::Pulse => {}
+            ToHost::Chat(text) => {
+                if let Err(e) = shared.say(player, &text) {
+                    outbox.push(ToClient::ChatRefused(e));
+                }
+            }
         }
     }
 }
@@ -436,7 +510,7 @@ fn send(
     count(write_frame(stream, &Ok::<_, String>(player))?);
     let mut known = Parts::new();
     let mut shown = None;
-    let mut version = 0;
+    let (mut version, mut read) = (0, 0);
     let now = Instant::now();
     let (mut refreshed, mut moved, mut spoke) = (now - REFRESH, now - STEP, now);
     loop {
@@ -467,6 +541,11 @@ fn send(
         }
         if closed {
             return Ok(());
+        }
+        let chat = shared.chat.lock().unwrap().since(read);
+        if let Some((last, lines)) = chat {
+            count(write_frame(stream, &ToClient::Chat(lines))?);
+            (read, spoke) = (last, Instant::now());
         }
         if moved.elapsed() >= STEP {
             let (new, list) = shared.places_without(player);
@@ -529,6 +608,61 @@ mod tests {
         drop(host);
         assert!(closing.elapsed() < Duration::from_secs(2));
         drop(sim);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Испорченный чат рвёт только своё соединение, прежняя версия игры получает понятный отказ.
+    #[test]
+    fn broken_chat_and_old_versions() {
+        let pool = ComputeTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(4).build());
+        let country = Arc::new(Country::new(pool));
+        let dir = std::env::temp_dir().join(format!("di-chat-{}", std::process::id()));
+        let sim = Simulation::start(country, Store::new(&dir), Slot::FIRST, None).unwrap();
+        let host = Host::open(&sim, "Алиса", Ipv4Addr::LOCALHOST.into()).unwrap();
+        let enter = |protocol, data| {
+            let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, host.port())).unwrap();
+            stream.set_read_timeout(Some(SILENCE)).unwrap();
+            let hello = Hello {
+                protocol,
+                data,
+                nickname: "Боб".into(),
+                token: [3; 16],
+                code: host.code().into(),
+            };
+            write_frame(&mut stream, &hello).unwrap();
+            let answer = read_frame::<Result<CompanyId, String>>(&mut stream, MAX_REQUEST);
+            (stream, answer.unwrap().0)
+        };
+        for (protocol, data) in [(PROTOCOL - 1, *FINGERPRINT), (PROTOCOL, 0)] {
+            assert!(enter(protocol, data).1.unwrap_err().contains("версия"));
+        }
+        // номер варианта «чат»: из правильного сообщения
+        let chat = postcard::to_allocvec(&ToHost::Chat(String::new())).unwrap()[0];
+        for body in [
+            vec![chat, 2, 0xff, 0xfe], // не UTF-8
+            vec![chat, 200, 1, b'a'],  // длина больше сообщения
+            vec![chat],                // длины нет
+            vec![0; MAX_REQUEST + 1],  // слишком длинное
+            vec![chat, 1, b'a', b'b'], // лишний байт
+        ] {
+            let (mut stream, player) = enter(PROTOCOL, *FINGERPRINT);
+            player.unwrap();
+            let mut frame = (body.len() as u32).to_le_bytes().to_vec();
+            frame.extend(body);
+            stream.write_all(&frame).unwrap();
+            let reason = loop {
+                match read_frame::<ToClient>(&mut stream, MAX_FRAME) {
+                    Ok((ToClient::Closed(reason), _)) => break reason,
+                    Ok(_) => {}
+                    // непрочитанный хвост слишком длинного сообщения рвёт связь раньше прощания
+                    Err(e) => break e.to_string(),
+                }
+            };
+            assert!(!reason.is_empty());
+        }
+        assert!(host.chat().iter().all(|l| l.author.is_none()));
+        host.say("Я на месте").unwrap();
+        drop((host, sim));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -3,15 +3,18 @@
 
 use crate::{
     Command, Country, Game,
+    affairs::DEADLINE,
     clock::{Clock, LATE, Pace, Speed, WINDOW},
     command::Token,
     company::CompanyId,
+    config::TICK_SECONDS,
     country::SEED,
     finance::{MONTH, Reply},
     save::{Slot, Store},
     setup::Setup,
 };
 use bevy_tasks::{ComputeTaskPool, IoTaskPool, Task, TaskPool, TaskPoolBuilder, block_on};
+use std::collections::BTreeMap;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicU32, AtomicU64, Ordering},
@@ -185,6 +188,7 @@ impl Simulation {
                     events: tx,
                     writing: None,
                     written: None,
+                    patience: None,
                 };
                 worker.run(game, rx, recovered, step);
             })?;
@@ -253,6 +257,44 @@ impl Drop for Simulation {
 /// Автосохранения не чаще: на ×8 месяц длится дольше.
 const AUTOSAVE: Duration = Duration::from_secs(10);
 
+/// В игре по сети скорость задаёт хозяин, поэтому на ответ на ивент игроку даётся не меньше 40
+/// настоящих секунд. Ещё секунда — на дорогу снимка и ответа.
+const ANSWER_TIME: Duration = Duration::from_secs(41);
+
+/// Когда игроки сетевой партии увидели свои ивенты.
+#[derive(Default)]
+struct Patience(BTreeMap<(CompanyId, u32), Instant>);
+
+impl Patience {
+    /// Перед новым днём: дней до срока остаётся не меньше, чем нужно на ×1, чтобы прошло
+    /// [`ANSWER_TIME`]. На быстрой скорости срок поэтому убывает ровно, день за три секунды.
+    fn hold(&mut self, game: &mut Game, now: Instant) {
+        let next = game.world.cities.day + 1;
+        let players = game.seats.iter().map(|s| s.player).chain([game.player]);
+        let mut seen = BTreeMap::new();
+        for player in players {
+            let company = &mut game.world.companies[player.index()];
+            if company.away {
+                continue;
+            }
+            for open in &mut company.affairs.open {
+                let key = (player, open.id);
+                let since = self.0.get(&key).copied().unwrap_or(now);
+                seen.insert(key, since);
+                let left = ANSWER_TIME.saturating_sub(now - since).as_secs_f64() / TICK_SECONDS;
+                let latest = (next + left.ceil() as u32).saturating_sub(DEADLINE);
+                open.day = open.day.max(latest);
+            }
+        }
+        self.0 = seen;
+    }
+
+    /// Игрок вышел: когда вернётся, время на ответ начнётся заново.
+    fn forget(&mut self, player: CompanyId) {
+        self.0.retain(|(owner, _), _| *owner != player);
+    }
+}
+
 struct Worker {
     country: Arc<Country>,
     store: Store,
@@ -262,6 +304,8 @@ struct Worker {
     writing: Option<Task<bool>>,
     /// Когда партию записывали последний раз.
     written: Option<Instant>,
+    /// Есть, пока партия открыта для друзей.
+    patience: Option<Patience>,
 }
 
 impl Worker {
@@ -288,7 +332,7 @@ impl Worker {
 
     /// Просьба сервера сетевой партии: изменилась ли партия и ответ, который отдают после снимка.
     fn remote(
-        &self,
+        &mut self,
         game: &mut Game,
         request: Remote,
         now: Duration,
@@ -300,9 +344,11 @@ impl Worker {
                     company.name = format!("Компания {nickname}");
                 }
                 game.nickname = nickname;
+                self.patience = Some(Patience::default());
                 (true, None)
             }
             Remote::Close => {
+                self.patience = None;
                 let players: Vec<_> = game.seats.iter().map(|s| s.player).collect();
                 players.into_iter().for_each(|p| game.leave(p));
                 (true, None)
@@ -316,6 +362,9 @@ impl Worker {
                 (reply.is_ok(), Some(Box::new(|| answer(reply))))
             }
             Remote::Leave(player) => {
+                if let Some(patience) = &mut self.patience {
+                    patience.forget(player);
+                }
                 game.leave(player);
                 (true, None)
             }
@@ -347,8 +396,6 @@ impl Worker {
         let mut published = Duration::ZERO;
         let mut dirty = recovered;
         let mut save = false;
-        // партия открыта для друзей: время общее, ×1 без паузы, как на сервере Roblox
-        let mut open = false;
         loop {
             if self.writing.as_ref().is_some_and(Task::is_finished) {
                 dirty |= !block_on(self.writing.take().unwrap());
@@ -376,6 +423,9 @@ impl Worker {
             last = now;
             let mut changed = false;
             if tick {
+                if let Some(patience) = &mut self.patience {
+                    patience.hold(&mut game, now);
+                }
                 step(&mut game, &self.country);
                 let frame = Duration::from_micros(self.output.frame_us.load(Ordering::Relaxed));
                 clock.observe(now.elapsed() + published, frame);
@@ -397,9 +447,6 @@ impl Worker {
                 Ok(Request::Save) => save = true,
                 Ok(Request::Action(action)) => {
                     let result = match action {
-                        Command::Speed(_) if open => {
-                            Err("С друзьями время идёт одинаково для всех: ×1 без паузы".into())
-                        }
                         Command::Speed(speed) => clock
                             .select(speed)
                             .and_then(|()| game.apply(&self.country, action, start.elapsed())),
@@ -409,16 +456,6 @@ impl Worker {
                     response = Some(result);
                 }
                 Ok(Request::Remote(remote)) => {
-                    open = match remote {
-                        Remote::Open(_) => true,
-                        Remote::Close => false,
-                        _ => open,
-                    };
-                    if open && game.speed != Speed::Normal {
-                        // потолок по нагрузке остаётся: он снизит скорость, но не остановит время
-                        game.speed = Speed::Normal;
-                        clock.force(Speed::Normal);
-                    }
                     let done;
                     (done, answer) = self.remote(&mut game, remote, start.elapsed());
                     changed |= done;
@@ -457,6 +494,105 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::affairs::{EventId, Open, Scene, Sector};
+    use crate::{Building, country::CityId};
+
+    fn event(day: u32) -> Open {
+        let (sector, number) = (Sector::General, 0);
+        let (kind, city) = (Building::Store, CityId(0));
+        Open {
+            id: 0,
+            event: EventId { sector, number },
+            scene: Scene { kind, city },
+            day,
+            turnover: 0.0,
+        }
+    }
+
+    /// При любой скорости у каждого игрока сетевой партии есть 40 настоящих секунд на ответ,
+    /// на обычной скорости это всего на день больше прежних 14. В одиночной игре срок считается только днями.
+    #[test]
+    fn players_have_real_time_to_answer() {
+        let pool = TaskPoolBuilder::new().num_threads(2).build();
+        let country = Country::new(&pool);
+        let begin = Instant::now();
+        // сколько дней и какое время ивенты хозяина и друга ждали ответа
+        let wait = |interval: Duration, network: bool| {
+            let mut game = Game::new(&country, SEED);
+            let bob = game.join("Боб", [7; 16], Duration::ZERO).unwrap();
+            let players = [game.player, bob];
+            for player in players {
+                let company = &mut game.world.companies[player.index()];
+                company.affairs.open.push(event(game.world.cities.day));
+            }
+            let mut patience = Patience::default();
+            let (mut days, mut now) = (0, begin);
+            loop {
+                now += interval;
+                if network {
+                    patience.hold(&mut game, now);
+                }
+                game.world.cities.day += 1;
+                game.world.affairs_day(&country, bob);
+                days += 1;
+                let open = |p: &CompanyId| {
+                    let company = &game.world.companies[p.index()];
+                    company.affairs.open.iter().any(|o| o.id == 0)
+                };
+                assert_eq!(open(&players[0]), open(&bob));
+                if !open(&bob) {
+                    return (days, now - begin);
+                }
+            }
+        };
+        for speed in [Speed::Octuple, Speed::Max] {
+            let interval = speed.interval().unwrap();
+            let (_, time) = wait(interval, true);
+            assert!(time >= Duration::from_secs(40), "{speed:?}: {time:?}");
+            assert!(time < Duration::from_secs(43), "{speed:?}: {time:?}");
+            assert_eq!(wait(interval, false).0, DEADLINE);
+        }
+        let slow = Speed::Normal.interval().unwrap();
+        assert_eq!(wait(slow, true).0, DEADLINE + 1);
+        assert_eq!(wait(slow, false).0, DEADLINE);
+    }
+
+    /// Расчёт сам придерживает сроки, пока партия открыта для друзей, и только тогда.
+    #[test]
+    fn only_an_open_game_holds_the_answers() {
+        let dir = std::env::temp_dir().join(format!("di-answers-{}", std::process::id()));
+        let pool = ComputeTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
+        let country = Arc::new(Country::new(pool));
+        let left = |shared: bool| {
+            let store = Store::new(dir.join(shared.to_string()));
+            let (tx, days) = mpsc::channel();
+            let step = move |g: &mut Game, _: &Country| {
+                let open = &mut g.world.companies[0].affairs.open;
+                if open.is_empty() {
+                    open.push(event(g.world.cities.day));
+                }
+                let deadline = open[0].deadline();
+                g.world.cities.day += 1;
+                let _ = tx.send(deadline - g.world.cities.day);
+            };
+            let new = Some(Setup::default());
+            let sim = Simulation::launch(country.clone(), store, Slot::FIRST, new, step).unwrap();
+            if shared {
+                sim.door().insist(Remote::Open("Алиса".into()));
+            }
+            sim.send(Command::Speed(Speed::Octuple)).unwrap();
+            let wait = Duration::from_secs(10);
+            let day = || days.recv_timeout(wait).unwrap();
+            (0..7).for_each(|_| {
+                day();
+            });
+            day()
+        };
+        // за восемь дней на ×8 срок убывает на восемь дней, а по сети — на день
+        assert_eq!(left(false), 6);
+        assert!(left(true) >= 13);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn frames_continue_during_slow_days_and_the_last_command_is_saved() {
