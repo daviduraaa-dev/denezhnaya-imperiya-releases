@@ -9,6 +9,7 @@ use di_core::{
     command::Token,
     net::{self, Found},
 };
+use di_lang::{Key, Phrase, phrase, tr};
 use std::time::Duration;
 
 /// Как игрока знают хозяева партий. Ключ не показывается: по нему хозяин отличает игрока от того,
@@ -45,18 +46,19 @@ impl Profile {
 
     /// Имя, под которым открывают партию.
     pub fn host_name(&self) -> String {
-        net::check_nickname(&self.name).unwrap_or_else(|_| "Хозяин".into())
+        net::check_nickname(&self.name).unwrap_or_else(|_| tr!("Хозяин"))
     }
 
     /// Без записанного ключа игрок не вернётся в свою компанию.
-    pub fn save(&self) -> Result<(), String> {
+    pub fn save(&self) -> Result<(), Phrase> {
         let write = || {
             fs::create_dir_all(saves_folder())?;
             let tmp = Self::path().with_extension(format!("{}.tmp", std::process::id()));
             fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
             fs::rename(tmp, Self::path())
         };
-        write().map_err(|e: io::Error| format!("Не удалось записать имя игрока. {e}"))
+        write()
+            .map_err(|e: io::Error| phrase!("Не удалось записать имя игрока. {reason}", reason = e))
     }
 }
 
@@ -191,73 +193,75 @@ pub(super) fn shown(found: &[Found]) -> usize {
 }
 
 impl screen::Layout {
-    fn field(&mut self, p: &mut ChildSpawnerCommands, field: Field, name: &str, text: &str) {
+    fn field(&mut self, p: &mut ChildSpawnerCommands, field: Field, name: String, text: &str) {
         let text = if text.is_empty() {
-            "введите здесь"
+            tr!("введите здесь")
         } else {
-            text
+            text.to_owned()
         };
-        self.button(p, Action::Type(field), &format!("{name}     {text}"), false);
+        self.button(p, Action::Type(field), format!("{name}     {text}"), false);
     }
 
     pub(super) fn friends(&mut self, p: &mut ChildSpawnerCommands, lobby: &Lobby) {
-        self.title(p, "Игра по сети");
-        self.field(p, Field::Name, "Ваше имя", &lobby.network.profile.name);
+        self.title(p, tr!("Игра по сети"));
+        self.field(p, Field::Name, tr!("Ваше имя"), &lobby.network.profile.name);
         let latest = lobby.catalog.as_ref().and_then(Catalog::latest);
         if let Some((slot, game)) = latest {
-            let name = format!("Открыть для друзей: {}", game.name);
+            let name = tr!("Открыть для друзей: {name}", name = &game.name);
             self.button(p, Action::Host(slot), &name, false);
         }
-        self.button(p, Action::HostNew, "Новая партия для друзей", false);
-        self.button(p, Action::Page(Page::Join), "Подключиться", true);
+        self.button(p, Action::HostNew, tr!("Новая партия для друзей"), false);
+        self.button(p, Action::Page(Page::Join), tr!("Подключиться"), true);
         self.note(
             p,
-            "Партию считает и хранит компьютер хозяина. Он же задаёт всем скорость и паузу.",
+            tr!("Партию считает и хранит компьютер хозяина. Он же задаёт всем скорость и паузу."),
         );
-        self.button(p, Action::Page(Page::Home), "Назад", false);
+        self.button(p, Action::Page(Page::Home), tr!("Назад"), false);
     }
 
     pub(super) fn join(&mut self, p: &mut ChildSpawnerCommands, lobby: &Lobby) {
         let network = &lobby.network;
-        self.title(p, "Подключиться");
+        self.title(p, tr!("Подключиться"));
         for (i, game) in network.found.iter().take(SHOWN).enumerate() {
-            let version = if game.same_version {
-                ""
-            } else {
-                " · другая версия"
-            };
-            let name = format!("{} · игроков {}{version}", game.host, game.players);
+            let mut name = tr!(
+                "{host} · игроков {players}",
+                host = &game.host,
+                players = game.players
+            );
+            if !game.same_version {
+                name += &tr!(" · другая версия");
+            }
             self.button(p, Action::Found(i), &name, false);
         }
         if network.found.is_empty() {
             self.note(
                 p,
-                "Ищем партии в локальной сети… Адрес можно ввести самому.",
+                tr!("Ищем партии в локальной сети… Адрес можно ввести самому."),
             );
         }
-        self.field(p, Field::Address, "Адрес", &network.profile.address);
-        self.field(p, Field::Code, "Код входа", &network.code);
-        self.button(p, Action::Join, "Войти", true);
-        self.button(p, Action::Page(Page::Friends), "Назад", false);
+        self.field(p, Field::Address, tr!("Адрес"), &network.profile.address);
+        self.field(p, Field::Code, tr!("Код входа"), &network.code);
+        self.button(p, Action::Join, tr!("Войти"), true);
+        self.button(p, Action::Page(Page::Friends), tr!("Назад"), false);
     }
 }
 
 /// Проверить ввод и запомнить игрока; `Err` — что показать под кнопками.
-pub(super) fn join(network: &mut Network) -> Result<Friends, String> {
+pub(super) fn join(network: &mut Network) -> Result<Friends, Phrase> {
     let friends = checked(network)?;
     network.profile.save()?;
     Ok(friends)
 }
 
-pub(super) fn checked(network: &mut Network) -> Result<Friends, String> {
+pub(super) fn checked(network: &mut Network) -> Result<Friends, Phrase> {
     let profile = &mut network.profile;
     profile.name = net::check_nickname(&profile.name)?;
     profile.address = profile.address.trim().into();
     if profile.address.is_empty() {
-        return Err("Выберите партию из списка или введите адрес".into());
+        return Err(Key("Выберите партию из списка или введите адрес").into());
     }
     if network.code.chars().filter(|c| c.is_alphanumeric()).count() != net::CODE {
-        return Err("Код входа — 8 букв и цифр. Его называет хозяин партии".into());
+        return Err(Key("Код входа — 8 букв и цифр. Его называет хозяин партии").into());
     }
     Ok(Friends::Join {
         address: profile.address.clone(),

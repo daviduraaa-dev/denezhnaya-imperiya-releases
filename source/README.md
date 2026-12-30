@@ -13,5 +13,6 @@ cargo run -p di_game --release
 - `crates/core` — экономика и правила
 - `crates/game` — графика, интерфейс и звук
 - `crates/loader` — загрузчик
+- `crates/lang` — переводы на другие языки
 - `assets` — модели, картинки и звуки, их источники — в [LICENSES.md](assets/LICENSES.md)
 - `tools` — вспомогательные скрипты

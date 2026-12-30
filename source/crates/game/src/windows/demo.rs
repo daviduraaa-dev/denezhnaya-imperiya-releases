@@ -740,8 +740,8 @@ const MANAGERS: &[Step] = {
         See("Работает с "),
         Shot("2-buyer"),
         Click("Менеджер по ценам"),
-        // поля считаются слева направо: общий предел, потолок цены, наценка
-        Field(2),
+        // поля: слева общий предел, справа наценка и потолок цены
+        Field(1),
         Type("35"),
         Key(KeyCode::Enter),
         Until("наценка 35%", |g, _| {
@@ -900,6 +900,104 @@ struct Demo {
     from: Vec2,
 }
 
+/// Русские слова сценария на языке запуска: любой из переводов, где они есть, и все его куски
+/// между подстановками. Под `--lang long` — те же слова латиницей.
+///
+/// Надпись, собранная из нескольких строк («Земля ↑», «Размер: все»), ищется по частям.
+pub(crate) struct Wanted(Vec<Vec<Vec<String>>>);
+
+impl Wanted {
+    pub(crate) fn new(words: &str) -> Self {
+        use di_lang::Lang::{Long, Ru};
+        let exact = match di_lang::current() {
+            Ru => Some(words.to_string()),
+            Long => Some(plain(&di_lang::latin(words)).into_owned()),
+            _ => None,
+        };
+        if let Some(words) = exact {
+            return Self(vec![vec![vec![words]]]);
+        }
+        let ways = Self::ways(words);
+        if ways.len() > 1 {
+            return Self(vec![ways]);
+        }
+        let words = words.replace("     ", "\n").replace(". ", "\n");
+        // «120 мес.» — число и слово, «300 000» — два числа
+        let kind = |c: char| (c.is_numeric(), c.is_alphabetic() || " ,.-".contains(c));
+        let chars: Vec<char> = words.chars().collect();
+        let parts = chars.chunk_by(|a, b| kind(*a) == kind(*b));
+        let parts = parts.map(|part| part.iter().collect::<String>().trim().to_string());
+        let parts = parts.filter(|part| !part.is_empty() && !":«»,.—".contains(part.as_str()));
+        Self(parts.map(|part| Self::ways(&part)).collect())
+    }
+
+    /// Сами слова, они же латиницей (имена городов) и переводы всех строк, где они есть.
+    fn ways(words: &str) -> Vec<Vec<String>> {
+        let list = di_lang::translations(di_lang::current());
+        let pieces = list
+            .filter(|(key, _)| key.to_lowercase().contains(&words.to_lowercase()))
+            .flat_map(|(_, text)| [(text, false), (text, true)])
+            .map(|(text, many)| {
+                let text = text.to_lowercase();
+                let pieces = text.split('{').enumerate().filter_map(|(i, piece)| {
+                    if i == 0 {
+                        return Some(piece.to_string());
+                    }
+                    // от форм числа — первая или последняя: «{n|día|días}» — «día» и «días»
+                    let (slot, rest) = piece.split_once('}')?;
+                    let mut forms = slot.split('|').skip(1).filter(|_| !slot.contains('?'));
+                    let form = if many { forms.last() } else { forms.next() };
+                    Some(form.unwrap_or_default().to_string() + rest)
+                });
+                pieces.filter(|p| !p.trim().is_empty()).collect::<Vec<_>>()
+            });
+        let pieces = pieces.filter(|p| p.iter().map(|p| p.trim().len()).sum::<usize>() > 1);
+        let mut out = vec![vec![di_lang::latin(words).to_lowercase()]];
+        out.extend(pieces);
+        out
+    }
+
+    pub(crate) fn within(&self, text: &str) -> bool {
+        use di_lang::Lang::{Long, Ru};
+        let text = match di_lang::current() {
+            Ru | Long => plain(text).into_owned(),
+            _ => text.to_lowercase(),
+        };
+        let has = |pieces: &Vec<String>| pieces.iter().all(|p| text.contains(p.as_str()));
+        self.0.iter().all(|ways| ways.iter().any(has))
+    }
+}
+
+/// Что сценарий набирает с клавиатуры.
+fn typing(text: &str) -> String {
+    let lang = di_lang::current();
+    if lang == di_lang::Lang::Ru {
+        return text.into();
+    }
+    let words = text.to_lowercase();
+    let same = |key: &str| key.to_lowercase().split("##").next() == Some(words.as_str());
+    if let Some((key, _)) = di_lang::translations(lang).find(|(key, _)| same(key)) {
+        return di_lang::translated(key);
+    }
+    // «Место 2» — перевод строки «Место {slot}» с этим числом
+    let number: String = text.chars().filter(char::is_ascii_digit).collect();
+    let mut filled = di_lang::translations(lang).filter_map(|(key, text)| {
+        let (_, rest) = key.split_once('{')?;
+        let slot = format!("{{{}}}", rest.split_once('}')?.0);
+        same(&key.replace(&slot, &number)).then(|| text.replace(&slot, &number))
+    });
+    filled.next().unwrap_or_else(|| di_lang::latin(text))
+}
+
+/// Надпись без хвоста, которым длинный язык добирает длину: он стоит и посреди фразы.
+fn plain(text: &str) -> std::borrow::Cow<'_, str> {
+    if di_lang::current() == di_lang::Lang::Long {
+        text.replace(['é', 'ç', 'ã', 'ñ', ' '], "").into()
+    } else {
+        text.into()
+    }
+}
+
 /// Кнопки, поля и надписи на экране.
 #[derive(bevy::ecs::system::SystemParam)]
 struct Screen<'w, 's> {
@@ -913,30 +1011,39 @@ struct Screen<'w, 's> {
 
 impl Screen<'_, '_> {
     fn sees(&self, words: &str) -> bool {
+        let words = Wanted::new(words);
         let mut texts = self.texts.iter();
-        texts.any(|(_, t, seen)| seen.get() && t.0.contains(words))
+        texts.any(|(_, t, seen)| seen.get() && words.within(&t.0))
     }
 
     /// Середина кнопки в точках экрана. Знак ищется целой надписью, слова — внутри неё.
     fn button(&self, words: &str) -> Option<Vec2> {
-        let mut texts = self.texts.iter();
-        let sign = words.chars().count() == 1;
-        texts.find_map(|(e, t, seen)| {
-            let found = if sign {
-                t.0 == words
-            } else {
-                t.0.contains(words)
-            };
-            let shown = seen.get() && found;
-            let mut above = self.parents.iter_ancestors(e).filter(|_| shown);
-            above.find_map(|p| self.buttons.get(p).ok().map(|at| at.translation))
-        })
+        let find = |found: &dyn Fn(&str) -> bool| {
+            self.texts.iter().find_map(|(e, t, seen)| {
+                let shown = seen.get() && found(&t.0);
+                let mut above = self.parents.iter_ancestors(e).filter(|_| shown);
+                above.find_map(|p| self.buttons.get(p).ok().map(|at| at.translation))
+            })
+        };
+        if words.chars().count() == 1 {
+            return find(&|text| text == words);
+        }
+        // сначала перевод самих слов: похожих строк в переводах много
+        let same = match words.strip_suffix(" — ") {
+            Some(name) => typing(name) + " — ",
+            None => typing(words),
+        };
+        let wanted = Wanted::new(words);
+        find(&|text| text == same)
+            .or_else(|| find(&|text| text.contains(&same)))
+            .or_else(|| find(&|text| wanted.within(text)))
     }
 
     /// Верхняя кнопка с этими словами в правом столбце окна.
     fn choice(&self, words: &str, split: f32) -> Option<Vec2> {
+        let words = Wanted::new(words);
         let texts = self.texts.iter();
-        let shown = texts.filter(|(_, t, seen)| seen.get() && t.0.contains(words));
+        let shown = texts.filter(|(_, t, seen)| seen.get() && words.within(&t.0));
         let places = shown.filter_map(|(e, ..)| {
             let mut above = self.parents.iter_ancestors(e);
             above.find_map(|p| self.buttons.get(p).ok().map(|at| at.translation))
@@ -959,7 +1066,9 @@ impl Screen<'_, '_> {
     fn field(&self, index: usize) -> Option<Vec2> {
         let shown = self.fields.iter().filter(|(_, seen)| seen.get());
         let mut places: Vec<Vec2> = shown.map(|(at, _)| at.translation).collect();
-        places.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+        // столбец один, хоть подписи перед полями и разной длины
+        let column = |p: &Vec2| (p.x / 200.) as i32;
+        places.sort_by(|a, b| column(a).cmp(&column(b)).then(a.y.total_cmp(&b.y)));
         places.get(index).copied()
     }
 }
@@ -1077,7 +1186,7 @@ fn run(
             for _ in 0..24 {
                 press(KeyCode::Backspace, None);
             }
-            for c in text.chars() {
+            for c in typing(text).chars() {
                 press(KeyCode::KeyM, Some(c.into()));
             }
             true

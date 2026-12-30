@@ -5,6 +5,7 @@
 //!
 //! Координаты — от центра города: x на восток, z на юг, y = 0 — уровень асфальта.
 
+use di_lang::{Phrase, phrase};
 use std::f32::consts::{PI, TAU};
 
 use bevy::math::Vec3;
@@ -91,7 +92,7 @@ pub struct Cell {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sign {
     pub at: Vec3,
-    pub text: String,
+    pub text: Phrase,
     pub color: Rgb,
     /// Высота строки, стады.
     pub size: f32,
@@ -159,7 +160,7 @@ impl CityPlan {
         let at = |x: f64, z: f64| Vec3::new(x as f32, 0.0, z as f32);
         let plots = country.plots(id);
         Self {
-            name: city.name.clone(),
+            name: city.name.clone().to_string(),
             size: city.size,
             half: city.half() as f32,
             start: at(x, z),
@@ -728,7 +729,7 @@ impl<'a> Draft<'a> {
         street.block(ship, Vec3::new(40.0, 18.0, 110.0), hull, face::ALL);
         self.signs.push(Sign {
             at: ship + Vec3::Y * 14.0,
-            text: "Морской порт · импорт".into(),
+            text: phrase!("Морской порт · импорт"),
             color: [255; 3],
             size: 9.0,
         });
@@ -833,7 +834,8 @@ impl PlayerBuilding {
         out.models[0].outline = series.is_some();
         let sign = Sign {
             at: base + Vec3::Y * (top + 6.0),
-            text: self.label.clone(),
+            // подпись составляется заново по каждому снимку партии
+            text: Phrase::raw(self.label.clone()),
             color: [255; 3],
             size: 10.0,
         };

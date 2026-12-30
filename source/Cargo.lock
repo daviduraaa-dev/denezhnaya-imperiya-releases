@@ -2485,10 +2485,11 @@ dependencies = [
 
 [[package]]
 name = "di_core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bevy_tasks",
  "crc32fast",
+ "di_lang",
  "flate2",
  "postcard",
  "serde",
@@ -2497,13 +2498,14 @@ dependencies = [
 
 [[package]]
 name = "di_game"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bevy",
  "bevy_app",
  "bevy_ecs",
  "bevy_utils",
  "di_core",
+ "di_lang",
  "di_loader",
  "embed-resource",
  "flate2",
@@ -2515,9 +2517,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "di_loader"
-version = "1.1.0"
+name = "di_lang"
+version = "0.4.0"
 dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "di_loader"
+version = "1.2.0"
+dependencies = [
+ "di_lang",
  "embed-resource",
  "flate2",
  "windows",

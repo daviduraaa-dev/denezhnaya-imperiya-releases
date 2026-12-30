@@ -151,12 +151,12 @@ fn mortgage_needs_a_free_building_and_stops_at_the_limit() {
     one(&mut world).buildings = vec![shop];
     let company = one(&mut world);
     let refused = company.borrow_mortgage(limit + 1000.0, 60, id);
-    assert_eq!(refused, Err("Под это здание — до $17 500".into()));
+    assert_eq!(refused.unwrap_err(), "Под это здание — до $17 500");
     assert!(company.borrow_mortgage(limit, 12, id).is_err());
     company.borrow_mortgage(limit, 60, id).unwrap();
     assert!(company.credit.collateral(id).is_some());
     let again = company.borrow_mortgage(1000.0, 60, id);
-    assert_eq!(again, Err("Здание уже в залоге".into()));
+    assert_eq!(again.unwrap_err(), "Здание уже в залоге");
 }
 
 #[test]
@@ -175,7 +175,7 @@ fn bankruptcy_starts_over_but_keeps_the_name() {
     assert!(company.buildings.is_empty() && company.reserves.is_empty());
     assert_eq!(company.name, "Компания 0");
     assert_eq!(company.day, 0);
-    assert!(company.notices.last().unwrap().contains("Банкротство"));
+    assert!(company.notices.last().unwrap().ru().contains("Банкротство"));
 }
 
 /// Снесённая шахта помнит остаток недр.

@@ -1,7 +1,10 @@
 //! NPC-магазины и оптовики, чтобы каждый товар продавался и покупался по всей стране.
 //! У каждого города свой генератор случайных чисел, поэтому города считаются независимо.
+//!
+//! Перевод: все строки этого файла — ключи.
 
 use bevy_tasks::{ParallelSlice, TaskPool};
+use di_lang::{Key, Phrase, phrase};
 
 use super::{City, CityId, Firm, Offer, Profile, SEED, Shelf};
 use crate::buildings::{
@@ -129,6 +132,7 @@ static CHAINS: [Chain; 8] = [
     chain(CarShop, "Автосалон", 250_000.0, &[(Car, 2400.0), (Van, 3200.0), (Truck, 5200.0)]),
 ];
 
+// Без перевода: имена марок, другим языкам — латиницей.
 #[rustfmt::skip]
 const BRANDS: [&str; 12] = ["Мир", "Сфера", "Вектор", "Радуга", "Орбита", "Квадрат", "Простор", "Восход", "Метро", "Глобус", "Магнит", "Пульс"];
 
@@ -171,7 +175,11 @@ fn fill_city(id: CityId, city: &City, out: &mut Vec<Firm>) {
         let retail = chain.goods.iter().map(shelf).collect();
         out.push(Firm {
             key: format!("x{}_s{}", id.seed(), i + 1),
-            name: format!("{} «{}»", chain.title, rng.pick(&BRANDS)),
+            name: phrase!(
+                "{title} «{name}»##фирма",
+                title = Key(chain.title),
+                name = Phrase::proper(*rng.pick(&BRANDS))
+            ),
             city: id,
             zone: match chain.kind {
                 GasStation | CarShop => city.zone_or_center(Zone::Residential),
@@ -220,7 +228,10 @@ fn fill_city(id: CityId, city: &City, out: &mut Vec<Firm>) {
             number += 1;
             out.push(Firm {
                 key: format!("x{}_w{number}", id.seed()),
-                name: format!("Оптовый склад «{}»", rng.pick(&BRANDS)),
+                name: phrase!(
+                    "Оптовый склад «{name}»",
+                    name = Phrase::proper(*rng.pick(&BRANDS))
+                ),
                 city: id,
                 zone,
                 kind,
@@ -263,7 +274,7 @@ fn add_missing(cities: &[City], firms: &mut Vec<Firm>) {
             .filter(|(_, c)| p.homes.contains(&c.profile));
         firms.extend(home.take(need).map(|&(id, city)| Firm {
             key: format!("x{}_e{}", id.seed(), p.product.key()),
-            name: format!("Завод «{}»", city.name),
+            name: phrase!("Завод «{name}»", name = &city.name),
             city: id,
             zone: Zone::Industrial,
             kind: plant_of(p.product),

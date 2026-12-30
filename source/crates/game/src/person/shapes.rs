@@ -270,19 +270,20 @@ impl Kit {
         z: f32,
         w: f32,
         h: f32,
-        text: &str,
+        text: impl ToString,
         bg: Rgb,
         fg: Rgb,
         back: bool,
     ) -> &mut Part {
+        let text = text.to_string();
         let normal = f.rot * if back { -Vec3::Z } else { Vec3::Z };
         let center = f.point(Vec3::new(x, y + h / 2.0, z));
         self.labels.push(Label {
             at: center + normal * 0.2,
             normal,
-            text: text.into(),
-            color: fg,
             size: (h * 0.55).min(w / text.chars().count().max(1) as f32 * 1.6),
+            text,
+            color: fg,
         });
         self.bx(f, x, y, z, w, h, 0.3, bg, Surface::SmoothPlastic)
     }
@@ -301,11 +302,11 @@ impl Kit {
     }
 
     /// Деталь, которой нет в Roblox-версии: надпись без таблички.
-    pub fn text(&mut self, at: Vec3, normal: Vec3, text: &str, color: Rgb, size: f32) {
+    pub fn text(&mut self, at: Vec3, normal: Vec3, text: impl ToString, color: Rgb, size: f32) {
         self.labels.push(Label {
             at,
             normal,
-            text: text.into(),
+            text: text.to_string(),
             color,
             size,
         });

@@ -4,12 +4,13 @@
 mod shortcut;
 mod window;
 
+use di_lang::{Key, Phrase, num, phrase};
 use di_loader::{
-    own,
+    language, own,
     update::{self, GAME, LAUNCHER, Meter, Stage, Version, megabytes, show_version, site},
 };
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Command,
     thread,
     time::{Duration, Instant},
@@ -17,6 +18,8 @@ use std::{
 use window::{Action, View};
 
 fn main() {
+    let exe = std::env::current_exe().unwrap_or_default();
+    language::choose(&place(&exe));
     thread::spawn(|| std::env::current_exe().map(|exe| own::tidy(&exe)));
     window::run(|action| {
         let result = match action {
@@ -32,8 +35,8 @@ fn main() {
 }
 
 /// Игра лежит рядом с загрузчиком, а если загрузчик положили в папку игры — в ней же.
-fn folder() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+fn folder() -> Result<PathBuf, Phrase> {
+    let exe = std::env::current_exe()?;
     let near = exe.parent().unwrap_or(&exe);
     // Проводник открывает exe из архива во временной папке: игра и партии там пропадут.
     let temp = std::env::temp_dir();
@@ -42,19 +45,25 @@ fn folder() -> Result<PathBuf, String> {
         .is_ok_and(|temp| near.canonicalize().is_ok_and(|near| near.starts_with(temp)))
     {
         return Err(
-            "Сначала переложите загрузчик из архива, например, на рабочий стол.".to_string(),
+            Key("Сначала переложите загрузчик из архива, например, на рабочий стол.").into(),
         );
     }
-    Ok(if update::is_game(near) {
-        near.into()
-    } else {
-        near.join("Денежная империя")
-    })
+    Ok(place(&exe))
 }
 
-fn check() -> Result<(), String> {
+fn place(exe: &Path) -> PathBuf {
+    let near = exe.parent().unwrap_or(exe);
+    if update::is_game(near) {
+        near.into()
+    } else {
+        // без перевода: по этому имени загрузчик находит установленную игру
+        near.join("Денежная империя")
+    }
+}
+
+fn check() -> Result<(), Phrase> {
     window::show(View {
-        title: "Проверяем обновления".into(),
+        title: Key("Проверяем обновления").into(),
         ..View::default()
     });
     let dir = folder()?;
@@ -65,13 +74,14 @@ fn check() -> Result<(), String> {
         (Ok(release), _) => release,
         (Err(text), Some(version)) => {
             window::show(View {
-                title: "Не удалось узнать об обновлениях".into(),
-                text: format!(
-                    "{text}\nМожно играть в установленную версию {}.",
-                    show_version(version)
+                title: Key("Не удалось узнать об обновлениях").into(),
+                text: phrase!(
+                    "{reason}\nМожно играть в установленную версию {version}.",
+                    reason = text,
+                    version = show_version(version)
                 ),
-                main: Some(("Играть", Action::Play)),
-                second: Some(("Повторить", Action::Check)),
+                main: Some((Key("Играть"), Action::Play)),
+                second: Some((Key("Повторить"), Action::Check)),
                 ..View::default()
             });
             return Ok(());
@@ -84,27 +94,29 @@ fn check() -> Result<(), String> {
         return Ok(());
     }
     let new = show_version(release.version);
-    let size = megabytes(release.size);
+    let size = num(megabytes(release.size), 0);
     match installed {
         Some(version) if version >= release.version => return play(GAME),
         Some(version) => window::show(View {
-            title: format!("Вышла версия {new}"),
-            text: format!(
-                "У вас {}. Нужно скачать {size:.0} МБ.\nПартии и настройки останутся.",
-                show_version(version)
+            title: phrase!("Вышла версия {version}", version = new),
+            text: phrase!(
+                "У вас {version}. Нужно скачать {size} МБ.\nПартии и настройки останутся.",
+                version = show_version(version),
+                size
             ),
-            main: Some(("Обновить", Action::Update)),
-            second: Some(("Играть", Action::Play)),
+            main: Some((Key("Обновить"), Action::Update)),
+            second: Some((Key("Играть"), Action::Play)),
             ..View::default()
         }),
         None => window::show(View {
-            title: format!("Установим версию {new}"),
-            text: format!(
-                "Нужно скачать {size:.0} МБ. Игра и партии будут в папке\n{}\n\
+            title: phrase!("Установим версию {version}", version = new),
+            text: phrase!(
+                "Нужно скачать {size} МБ. Игра и партии будут в папке\n{folder}\n\
                  На рабочем столе появится значок игры.",
-                dir.display()
+                size,
+                folder = dir.display().to_string()
             ),
-            main: Some(("Установить", Action::Update)),
+            main: Some((Key("Установить"), Action::Update)),
             ..View::default()
         }),
     }
@@ -112,25 +124,25 @@ fn check() -> Result<(), String> {
 }
 
 /// Ставит новый загрузчик, если он вышел, и открывает его вместо этого.
-fn renew(site: &di_loader::sys::Site) -> Result<bool, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+fn renew(site: &di_loader::sys::Site) -> Result<bool, Phrase> {
+    let exe = std::env::current_exe()?;
     let renewed = own::renew(&exe, site, || {
         window::show(View {
-            title: "Обновляем загрузчик".into(),
-            text: "Это займёт несколько секунд".into(),
+            title: Key("Обновляем загрузчик").into(),
+            text: Key("Это займёт несколько секунд").into(),
             ..View::default()
         });
     })?;
     if renewed {
-        Command::new(exe).spawn().map_err(|e| e.to_string())?;
+        Command::new(exe).spawn()?;
     }
     Ok(renewed)
 }
 
-fn update() -> Result<(), String> {
+fn update() -> Result<(), Phrase> {
     window::show(View {
-        title: "Скачиваем".into(),
-        text: "Соединяемся с сервером".into(),
+        title: Key("Скачиваем").into(),
+        text: Key("Соединяемся с сервером").into(),
         progress: Some(0.),
         ..View::default()
     });
@@ -150,20 +162,20 @@ fn update() -> Result<(), String> {
         shown = Instant::now();
         window::show(match stage {
             Stage::Download(done) => View {
-                title: format!("Скачиваем версию {version}"),
+                title: phrase!("Скачиваем версию {version}", version = &version),
                 text: meter.text(done, release.size),
                 progress: Some((done as f64 / release.size as f64) as f32),
                 ..View::default()
             },
             Stage::Unpack(done) => View {
-                title: "Распаковываем".into(),
-                text: "Осталось совсем немного".into(),
+                title: Key("Распаковываем").into(),
+                text: Key("Осталось совсем немного").into(),
                 progress: Some(done),
                 ..View::default()
             },
             Stage::Swap => View {
-                title: "Ставим новую версию".into(),
-                text: "Не выключайте компьютер".into(),
+                title: Key("Ставим новую версию").into(),
+                text: Key("Не выключайте компьютер").into(),
                 progress: Some(1.),
                 ..View::default()
             },
@@ -176,30 +188,35 @@ fn update() -> Result<(), String> {
     play(if first { LAUNCHER } else { GAME })
 }
 
-fn play(exe: &str) -> Result<(), String> {
+fn play(exe: &str) -> Result<(), Phrase> {
     window::show(View {
-        title: "Запускаем игру".into(),
+        title: Key("Запускаем игру").into(),
         ..View::default()
     });
     let dir = folder()?;
     Command::new(dir.join(exe))
         .current_dir(&dir)
         .spawn()
-        .map_err(|e| format!("Игра не запустилась. Возможно, её файлы удалил антивирус.\n{e}"))?;
+        .map_err(|e| {
+            phrase!(
+                "Игра не запустилась. Возможно, её файлы удалил антивирус.\n{error}",
+                error = e
+            )
+        })?;
     // Окно игры появляется не сразу: без паузы кажется, что ничего не произошло.
     thread::sleep(Duration::from_secs(2));
     window::close();
     Ok(())
 }
 
-fn fail(text: String, action: Action, installed: Option<Version>) {
+fn fail(text: Phrase, action: Action, installed: Option<Version>) {
     let play = installed.filter(|_| action != Action::Play);
     window::show(View {
-        title: "Не получилось".into(),
+        title: Key("Не получилось").into(),
         text,
         failed: true,
-        main: Some(("Повторить", action)),
-        second: play.map(|_| ("Играть", Action::Play)),
+        main: Some((Key("Повторить"), action)),
+        second: play.map(|_| (Key("Играть"), Action::Play)),
         ..View::default()
     });
 }

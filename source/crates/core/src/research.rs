@@ -4,11 +4,14 @@
 //! - поколения товара (телефоны, компьютеры, авто…): этап — новое поколение со своим названием. Товар на складе
 //!   помнит поколение; новое дороже и привлекательнее, старые продаются хуже там, где на рынке есть новее;
 //! - технологии производства (топор → бензопила → харвестер): качество, выработка, затраты на единицу.
+//!
+//! Перевод: все строки этого файла — ключи.
 
 use crate::products::{
     Industry,
     Product::{self, *},
 };
+use di_lang::{Key, Phrase, num, phrase};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LineKind {
@@ -59,29 +62,30 @@ impl Effects {
     }
 
     /// Действие словами, для окна исследований.
-    pub fn describe(&self) -> String {
+    pub fn describe(&self) -> Phrase {
         let mut parts = Vec::new();
         if self.quality != 0.0 {
-            parts.push(format!("качество +{}", self.quality));
+            parts.push(phrase!("качество +{quality}", quality = self.quality));
         }
-        for (name, mul) in [
-            ("выработка", self.output),
-            ("цена", self.price),
-            ("затраты на ед.", self.cost),
-            ("клиенты", self.clients),
-            ("невозвраты", self.risk),
+        for (key, mul) in [
+            (Key("выработка {change}%"), self.output),
+            (Key("цена {change}%"), self.price),
+            (Key("затраты на ед. {change}%"), self.cost),
+            (Key("клиенты {change}%"), self.clients),
+            (Key("невозвраты {change}%"), self.risk),
         ] {
             if mul != 1.0 {
-                parts.push(format!("{name} {:+}%", ((mul - 1.0) * 100.0 + 0.5).floor()));
+                let change = num(((mul - 1.0) * 100.0 + 0.5).floor(), 0).plus();
+                parts.push(Phrase::new(key.0, [("change", change.into())]));
             }
         }
-        parts.join(", ")
+        Phrase::list(parts)
     }
 }
 
 #[derive(Debug)]
 pub struct StageDef {
-    pub name: &'static str,
+    pub name: Key,
     pub effects: Effects,
     /// Прорыв: этап, который в истории стоил особенно дорого (множитель к цене).
     pub breakthrough: f64,
@@ -89,7 +93,7 @@ pub struct StageDef {
 
 #[derive(Debug)]
 pub struct LineDef {
-    pub name: &'static str,
+    pub name: Key,
     /// Отрасль; `None` — банки.
     pub industry: Option<Industry>,
     pub kind: LineKind,
@@ -97,13 +101,13 @@ pub struct LineDef {
     pub hard: f64,
     pub products: &'static [Product],
     /// Как делали до исследований (этап 0).
-    pub base: &'static str,
+    pub base: Key,
     pub stages: &'static [StageDef],
 }
 
 const fn stage(name: &'static str) -> StageDef {
     StageDef {
-        name,
+        name: Key(name),
         effects: Effects::NONE,
         breakthrough: 1.0,
     }
@@ -149,7 +153,7 @@ impl StageDef {
 keyed_table! {
     /// Линия исследований.
     pub enum Line: LineDef {
-        Farming = "farming" => LineDef { name: "Земледелие", industry: Some(Industry::Agro), kind: LineKind::Tech, hard: 1.0, products: &[Wheat, Cotton, Herbs, SugarBeet, Sunflower, Potato, Fruit, Coffee], base: "Соха и серп", stages: &[
+        Farming = "farming" => LineDef { name: Key("Земледелие"), industry: Some(Industry::Agro), kind: LineKind::Tech, hard: 1.0, products: &[Wheat, Cotton, Herbs, SugarBeet, Sunflower, Potato, Fruit, Coffee], base: Key("Соха и серп"), stages: &[
             stage("Железный плуг").q(2.0).out(1.1),
             stage("Конная сеялка").q(2.0).out(1.1),
             stage("Севооборот").q(4.0),
@@ -161,7 +165,7 @@ keyed_table! {
             stage("Защита растений").q(3.0).out(1.1),
             stage("GPS-агротехника и дроны").out(1.1).cost(0.88).breakthrough(1.4),
         ] },
-        Livestock = "livestock" => LineDef { name: "Животноводство", industry: Some(Industry::Agro), kind: LineKind::Tech, hard: 1.0, products: &[Milk, Cattle, Eggs], base: "Пастбище и ручная дойка", stages: &[
+        Livestock = "livestock" => LineDef { name: Key("Животноводство"), industry: Some(Industry::Agro), kind: LineKind::Tech, hard: 1.0, products: &[Milk, Cattle, Eggs], base: Key("Пастбище и ручная дойка"), stages: &[
             stage("Тёплый хлев").q(3.0),
             stage("Сенокосилка").out(1.1),
             stage("Комбикорм").q(4.0).out(1.1).cost(1.05),
@@ -171,7 +175,7 @@ keyed_table! {
             stage("Птицефабрика").out(1.2).cost(0.95),
             stage("Доильный робот").out(1.15).cost(0.85).breakthrough(1.3),
         ] },
-        Milling = "milling" => LineDef { name: "Мука, хлеб и макароны", industry: Some(Industry::Food), kind: LineKind::Tech, hard: 1.1, products: &[Flour, Bread, Pasta], base: "Ручные жернова", stages: &[
+        Milling = "milling" => LineDef { name: Key("Мука, хлеб и макароны"), industry: Some(Industry::Food), kind: LineKind::Tech, hard: 1.1, products: &[Flour, Bread, Pasta], base: Key("Ручные жернова"), stages: &[
             stage("Водяная мельница").out(1.15),
             stage("Паровая мельница").out(1.15).cost(1.05),
             stage("Вальцовая мельница").q(5.0),
@@ -180,7 +184,7 @@ keyed_table! {
             stage("Макаронный пресс").q(4.0).out(1.1),
             stage("Автоматическая линия").out(1.2).cost(0.9),
         ] },
-        FoodProcessing = "foodproc" => LineDef { name: "Переработка продуктов", industry: Some(Industry::Food), kind: LineKind::Tech, hard: 1.3, products: &[Sugar, SunOil, Crisps, CoffeePack, Juice, Soda, Candy], base: "Ручная выжимка", stages: &[
+        FoodProcessing = "foodproc" => LineDef { name: Key("Переработка продуктов"), industry: Some(Industry::Food), kind: LineKind::Tech, hard: 1.3, products: &[Sugar, SunOil, Crisps, CoffeePack, Juice, Soda, Candy], base: Key("Ручная выжимка"), stages: &[
             stage("Винтовой пресс").out(1.15),
             stage("Пастеризация").q(6.0),
             stage("Консервирование").q(3.0).out(1.1),
@@ -189,7 +193,7 @@ keyed_table! {
             stage("Асептический розлив").q(4.0).out(1.1),
             stage("Роботизированная линия").out(1.25).cost(0.9),
         ] },
-        DairyMeat = "dairymeat" => LineDef { name: "Молоко и мясо", industry: Some(Industry::Food), kind: LineKind::Tech, hard: 1.2, products: &[Cheese, Butter, Meat, Sausage, Leather], base: "Погреб-ледник", stages: &[
+        DairyMeat = "dairymeat" => LineDef { name: Key("Молоко и мясо"), industry: Some(Industry::Food), kind: LineKind::Tech, hard: 1.2, products: &[Cheese, Butter, Meat, Sausage, Leather], base: Key("Погреб-ледник"), stages: &[
             stage("Сепаратор сливок").out(1.15),
             stage("Пастеризация молока").q(6.0),
             stage("Холодильные камеры").q(5.0).cost(1.05),
@@ -198,7 +202,7 @@ keyed_table! {
             stage("Вакуумная упаковка").q(4.0),
             stage("Автоматическая линия разделки").out(1.2).cost(0.9),
         ] },
-        Textile = "textile" => LineDef { name: "Ткани и одежда", industry: Some(Industry::Textile), kind: LineKind::Tech, hard: 1.2, products: &[Fabric, TShirt, Jeans, Shoes], base: "Прялка", stages: &[
+        Textile = "textile" => LineDef { name: Key("Ткани и одежда"), industry: Some(Industry::Textile), kind: LineKind::Tech, hard: 1.2, products: &[Fabric, TShirt, Jeans, Shoes], base: Key("Прялка"), stages: &[
             stage("Самопрялка «Дженни»").out(1.15),
             stage("Механический ткацкий станок").out(1.2),
             stage("Швейная машина").q(4.0).out(1.1),
@@ -208,7 +212,7 @@ keyed_table! {
             stage("Раскрой с ЧПУ").q(4.0).cost(0.95),
             stage("3D-трикотаж").q(6.0).cost(1.05),
         ] },
-        Logging = "logging" => LineDef { name: "Лесозаготовка", industry: Some(Industry::Wood), kind: LineKind::Tech, hard: 1.0, products: &[Timber], base: "Топор", stages: &[
+        Logging = "logging" => LineDef { name: Key("Лесозаготовка"), industry: Some(Industry::Wood), kind: LineKind::Tech, hard: 1.0, products: &[Timber], base: Key("Топор"), stages: &[
             stage("Двуручная пила").out(1.15),
             stage("Лучковая пила").q(2.0).out(1.1),
             stage("Бензопила").out(1.4).cost(1.15).breakthrough(1.2),
@@ -217,7 +221,7 @@ keyed_table! {
             stage("Харвестер").q(4.0).out(1.2).cost(0.95).breakthrough(1.3),
             stage("Аэрофотосъёмка леса").q(5.0).cost(0.9),
         ] },
-        Woodwork = "woodwork" => LineDef { name: "Деревообработка", industry: Some(Industry::Wood), kind: LineKind::Tech, hard: 1.4, products: &[Planks, Furniture], base: "Ручной рубанок", stages: &[
+        Woodwork = "woodwork" => LineDef { name: Key("Деревообработка"), industry: Some(Industry::Wood), kind: LineKind::Tech, hard: 1.4, products: &[Planks, Furniture], base: Key("Ручной рубанок"), stages: &[
             stage("Водяная пилорама").out(1.2),
             stage("Паровая лесопилка").out(1.15).cost(1.05),
             stage("Ленточная пила").q(3.0).cost(0.95),
@@ -226,7 +230,7 @@ keyed_table! {
             stage("Станок с ЧПУ").q(5.0).out(1.15).cost(1.05).breakthrough(1.3),
             stage("Лазерный раскрой").q(4.0).cost(0.9).breakthrough(1.3),
         ] },
-        Mining = "mining" => LineDef { name: "Горное дело", industry: Some(Industry::Metal), kind: LineKind::Tech, hard: 1.5, products: &[Iron, Coal, Gold, CopperOre], base: "Кайло и лопата", stages: &[
+        Mining = "mining" => LineDef { name: Key("Горное дело"), industry: Some(Industry::Metal), kind: LineKind::Tech, hard: 1.5, products: &[Iron, Coal, Gold, CopperOre], base: Key("Кайло и лопата"), stages: &[
             stage("Шахтная крепь").out(1.1),
             stage("Чёрный порох").out(1.15),
             stage("Динамит").out(1.2).cost(1.05).breakthrough(1.2),
@@ -236,7 +240,7 @@ keyed_table! {
             stage("Проходческий комбайн").out(1.2),
             stage("Автономные самосвалы").out(1.1).cost(0.88).breakthrough(1.4),
         ] },
-        Steel = "steel" => LineDef { name: "Сталь и металлоизделия", industry: Some(Industry::Metal), kind: LineKind::Tech, hard: 2.0, products: &[Steel, Tools, Ring], base: "Сыродутная печь", stages: &[
+        Steel = "steel" => LineDef { name: Key("Сталь и металлоизделия"), industry: Some(Industry::Metal), kind: LineKind::Tech, hard: 2.0, products: &[Steel, Tools, Ring], base: Key("Сыродутная печь"), stages: &[
             stage("Доменная печь").out(1.2),
             stage("Бессемеровский конвертер").out(1.15).cost(0.95),
             stage("Мартеновская печь").q(5.0),
@@ -245,7 +249,7 @@ keyed_table! {
             stage("Электродуговая печь").q(4.0).cost(1.05),
             stage("Непрерывная разливка").out(1.15).cost(0.9),
         ] },
-        Materials = "materials" => LineDef { name: "Стройматериалы", industry: Some(Industry::Materials), kind: LineKind::Tech, hard: 1.5, products: &[Sand, Clay, Limestone, Brick, Tiles, Cement, Concrete, Glass], base: "Ручная формовка", stages: &[
+        Materials = "materials" => LineDef { name: Key("Стройматериалы"), industry: Some(Industry::Materials), kind: LineKind::Tech, hard: 1.5, products: &[Sand, Clay, Limestone, Brick, Tiles, Cement, Concrete, Glass], base: Key("Ручная формовка"), stages: &[
             stage("Кольцевая печь Гофмана").out(1.2),
             stage("Портландцемент").q(6.0),
             stage("Вращающаяся печь").out(1.15).cost(1.05),
@@ -254,7 +258,7 @@ keyed_table! {
             stage("Автоклавный газобетон").q(3.0).cost(0.9),
             stage("Роботизированный завод").out(1.2).cost(0.92),
         ] },
-        Chips = "chips" => LineDef { name: "Компоненты электроники", industry: Some(Industry::Electronics), kind: LineKind::Tech, hard: 5.0, products: &[Copper, Silicon, Wafer, Chip, Battery], base: "Электронная лампа", stages: &[
+        Chips = "chips" => LineDef { name: Key("Компоненты электроники"), industry: Some(Industry::Electronics), kind: LineKind::Tech, hard: 5.0, products: &[Copper, Silicon, Wafer, Chip, Battery], base: Key("Электронная лампа"), stages: &[
             stage("Транзистор").q(4.0).out(1.1).breakthrough(1.3),
             stage("Интегральная схема").q(4.0).out(1.15).breakthrough(1.3),
             stage("Микропроцессор").q(5.0).breakthrough(1.4),
@@ -264,7 +268,7 @@ keyed_table! {
             stage("FinFET 14 нм").q(5.0).cost(1.08),
             stage("EUV-литография 3 нм").q(8.0).cost(1.15).breakthrough(1.6),
         ] },
-        Phones = "phones" => LineDef { name: "Телефоны", industry: Some(Industry::Electronics), kind: LineKind::Gen, hard: 5.5, products: &[Phone], base: "Автомобильный радиотелефон", stages: &[
+        Phones = "phones" => LineDef { name: Key("Телефоны"), industry: Some(Industry::Electronics), kind: LineKind::Gen, hard: 5.5, products: &[Phone], base: Key("Автомобильный радиотелефон"), stages: &[
             stage("Портативный «кирпич» 1G").q(3.0).cost(1.04).price(1.1),
             stage("Кнопочный GSM-телефон").q(3.0).cost(0.95).price(1.1),
             stage("Раскладушка с цветным экраном").q(3.0).cost(1.04).price(1.08),
@@ -275,7 +279,7 @@ keyed_table! {
             stage("Безрамочный с биометрией").q(3.0).cost(1.05).price(1.1),
             stage("Складной 5G-смартфон").q(4.0).cost(1.1).price(1.15).breakthrough(1.3),
         ] },
-        Computers = "computers" => LineDef { name: "Компьютеры и ноутбуки", industry: Some(Industry::Electronics), kind: LineKind::Gen, hard: 5.0, products: &[Computer, Laptop], base: "Ламповая ЭВМ", stages: &[
+        Computers = "computers" => LineDef { name: Key("Компьютеры и ноутбуки"), industry: Some(Industry::Electronics), kind: LineKind::Gen, hard: 5.0, products: &[Computer, Laptop], base: Key("Ламповая ЭВМ"), stages: &[
             stage("Транзисторная ЭВМ").q(3.0).cost(0.95).price(1.08),
             stage("Мини-ЭВМ на микросхемах").q(3.0).price(1.08),
             stage("Персональный компьютер").q(4.0).cost(0.92).price(1.15).breakthrough(1.4),
@@ -285,7 +289,7 @@ keyed_table! {
             stage("Ультрабук с SSD").q(4.0).cost(1.06).price(1.12),
             stage("ПК с ИИ-ускорителем").q(4.0).cost(1.1).price(1.15).breakthrough(1.4),
         ] },
-        Tvs = "tvs" => LineDef { name: "Телевизоры", industry: Some(Industry::Electronics), kind: LineKind::Gen, hard: 4.0, products: &[Tv], base: "Механическое телевидение", stages: &[
+        Tvs = "tvs" => LineDef { name: Key("Телевизоры"), industry: Some(Industry::Electronics), kind: LineKind::Gen, hard: 4.0, products: &[Tv], base: Key("Механическое телевидение"), stages: &[
             stage("Чёрно-белый ламповый").q(3.0).cost(0.95).price(1.1),
             stage("Цветной кинескоп").q(4.0).cost(1.06).price(1.15).breakthrough(1.3),
             stage("Пульт дистанционного управления").q(2.0).price(1.05),
@@ -295,7 +299,7 @@ keyed_table! {
             stage("4K OLED").q(4.0).cost(1.08).price(1.12).breakthrough(1.3),
             stage("8K MicroLED").q(4.0).cost(1.12).price(1.15).breakthrough(1.4),
         ] },
-        Consoles = "consoles" => LineDef { name: "Игровые приставки", industry: Some(Industry::Electronics), kind: LineKind::Gen, hard: 4.5, products: &[Console], base: "Телеигра «пинг-понг»", stages: &[
+        Consoles = "consoles" => LineDef { name: Key("Игровые приставки"), industry: Some(Industry::Electronics), kind: LineKind::Gen, hard: 4.5, products: &[Console], base: Key("Телеигра «пинг-понг»"), stages: &[
             stage("Сменные картриджи").q(3.0).price(1.1),
             stage("8-битная приставка").q(3.0).cost(0.96).price(1.08),
             stage("16-битная приставка").q(3.0).cost(1.03).price(1.1),
@@ -305,7 +309,7 @@ keyed_table! {
             stage("Облачный гейминг").q(3.0).cost(0.95).price(1.08),
             stage("VR-приставка").q(4.0).cost(1.1).price(1.15).breakthrough(1.4),
         ] },
-        Appliances = "appliances" => LineDef { name: "Бытовая техника", industry: Some(Industry::Electronics), kind: LineKind::Gen, hard: 3.5, products: &[Appliance], base: "Ручная стиральная машина", stages: &[
+        Appliances = "appliances" => LineDef { name: Key("Бытовая техника"), industry: Some(Industry::Electronics), kind: LineKind::Gen, hard: 3.5, products: &[Appliance], base: Key("Ручная стиральная машина"), stages: &[
             stage("Электромотор").q(3.0).cost(1.04).price(1.1),
             stage("Холодильник с компрессором").q(4.0).cost(1.05).price(1.12),
             stage("Автоматическая стиральная машина").q(4.0).cost(1.04).price(1.12),
@@ -314,7 +318,7 @@ keyed_table! {
             stage("Инверторный мотор").q(3.0).cost(0.95).price(1.06),
             stage("Умный дом").q(4.0).cost(1.08).price(1.15),
         ] },
-        Refining = "refining" => LineDef { name: "Нефть и пластик", industry: Some(Industry::Petro), kind: LineKind::Tech, hard: 2.5, products: &[Crude, Plastic, Rubber, Toys, Fuel], base: "Перегонка в кубах", stages: &[
+        Refining = "refining" => LineDef { name: Key("Нефть и пластик"), industry: Some(Industry::Petro), kind: LineKind::Tech, hard: 2.5, products: &[Crude, Plastic, Rubber, Toys, Fuel], base: Key("Перегонка в кубах"), stages: &[
             stage("Термический крекинг").out(1.15),
             stage("Каталитический крекинг").q(4.0).out(1.1),
             stage("Полиэтилен").q(4.0),
@@ -324,7 +328,7 @@ keyed_table! {
             stage("Вторичная переработка пластика").cost(0.88),
             stage("Биопластик").q(7.0).cost(1.12),
         ] },
-        Chemistry = "chemistry" => LineDef { name: "Химия", industry: Some(Industry::Pharma), kind: LineKind::Tech, hard: 2.5, products: &[Chemicals], base: "Перегонка", stages: &[
+        Chemistry = "chemistry" => LineDef { name: Key("Химия"), industry: Some(Industry::Pharma), kind: LineKind::Tech, hard: 2.5, products: &[Chemicals], base: Key("Перегонка"), stages: &[
             stage("Серная кислота").out(1.15),
             stage("Содовый процесс Сольве").out(1.1).cost(0.92),
             stage("Синтез аммиака").q(5.0),
@@ -332,7 +336,7 @@ keyed_table! {
             stage("Катализаторы").q(5.0).cost(0.95),
             stage("Зелёная химия").q(5.0).cost(1.08),
         ] },
-        Drugs = "drugs" => LineDef { name: "Лекарства", industry: Some(Industry::Pharma), kind: LineKind::Gen, hard: 6.0, products: &[Drugs], base: "Травяные настойки", stages: &[
+        Drugs = "drugs" => LineDef { name: Key("Лекарства"), industry: Some(Industry::Pharma), kind: LineKind::Gen, hard: 6.0, products: &[Drugs], base: Key("Травяные настойки"), stages: &[
             stage("Синтетический аспирин").q(4.0).cost(0.96).price(1.1),
             stage("Сульфаниламиды").q(4.0).cost(1.03).price(1.1),
             stage("Пенициллин").q(6.0).cost(1.05).price(1.15).breakthrough(1.4),
@@ -342,7 +346,7 @@ keyed_table! {
             stage("мРНК-препараты").q(4.0).cost(1.06).price(1.12).breakthrough(1.3),
             stage("Генная терапия").q(6.0).cost(1.18).price(1.25).breakthrough(1.6),
         ] },
-        MedEquip = "medequip" => LineDef { name: "Медтехника", industry: Some(Industry::Pharma), kind: LineKind::Gen, hard: 5.5, products: &[MedEquip], base: "Стетоскоп", stages: &[
+        MedEquip = "medequip" => LineDef { name: Key("Медтехника"), industry: Some(Industry::Pharma), kind: LineKind::Gen, hard: 5.5, products: &[MedEquip], base: Key("Стетоскоп"), stages: &[
             stage("Рентген").q(5.0).cost(1.06).price(1.15).breakthrough(1.3),
             stage("Электрокардиограф").q(4.0).cost(1.04).price(1.1),
             stage("УЗИ").q(4.0).cost(1.05).price(1.12),
@@ -350,7 +354,7 @@ keyed_table! {
             stage("МРТ").q(5.0).cost(1.1).price(1.15).breakthrough(1.4),
             stage("Роботизированная хирургия").q(6.0).cost(1.12).price(1.2).breakthrough(1.5),
         ] },
-        AutoParts = "autoparts" => LineDef { name: "Автокомпоненты", industry: Some(Industry::Auto), kind: LineKind::Tech, hard: 3.0, products: &[Tires, Engine], base: "Литой чугунный блок", stages: &[
+        AutoParts = "autoparts" => LineDef { name: Key("Автокомпоненты"), industry: Some(Industry::Auto), kind: LineKind::Tech, hard: 3.0, products: &[Tires, Engine], base: Key("Литой чугунный блок"), stages: &[
             stage("Вулканизация резины").q(5.0),
             stage("Радиальные шины").q(4.0).out(1.1),
             stage("Алюминиевый блок").q(3.0).cost(1.05),
@@ -358,7 +362,7 @@ keyed_table! {
             stage("Роботизированная сварка").out(1.2).cost(0.9),
             stage("Аддитивное производство").q(5.0).cost(0.95),
         ] },
-        Cars = "cars" => LineDef { name: "Автомобили", industry: Some(Industry::Auto), kind: LineKind::Gen, hard: 4.0, products: &[Car, Van, Truck], base: "Паровая повозка", stages: &[
+        Cars = "cars" => LineDef { name: Key("Автомобили"), industry: Some(Industry::Auto), kind: LineKind::Gen, hard: 4.0, products: &[Car, Van, Truck], base: Key("Паровая повозка"), stages: &[
             stage("Бензиновый мотор").q(4.0).cost(1.04).price(1.12).breakthrough(1.3),
             stage("Конвейерная сборка").q(2.0).cost(0.82).price(1.02).breakthrough(1.2),
             stage("Закрытый стальной кузов").q(4.0).cost(1.05).price(1.1),
@@ -369,7 +373,7 @@ keyed_table! {
             stage("Электромобиль").q(4.0).cost(1.1).price(1.15).breakthrough(1.4),
             stage("Автопилот").q(4.0).cost(1.1).price(1.18).breakthrough(1.6),
         ] },
-        Banking = "banking" => LineDef { name: "Банковские технологии", industry: None, kind: LineKind::Bank, hard: 3.0, products: &[], base: "Сберегательные книжки", stages: &[
+        Banking = "banking" => LineDef { name: Key("Банковские технологии"), industry: None, kind: LineKind::Bank, hard: 3.0, products: &[], base: Key("Сберегательные книжки"), stages: &[
             stage("Чековые книжки").clients(1.05),
             stage("Пластиковые карты").clients(1.12),
             stage("Банкоматы").cost(0.95).clients(1.08),
@@ -410,7 +414,7 @@ impl Line {
     }
 
     /// Название этапа; 0 — исходный, до исследований.
-    pub fn stage_name(self, stage: u32) -> &'static str {
+    pub fn stage_name(self, stage: u32) -> Key {
         let def = self.def();
         match stage.min(self.stage_count()) {
             0 => def.base,
@@ -431,8 +435,8 @@ impl Line {
     }
 
     /// Название отрасли линии.
-    pub fn industry_name(self) -> &'static str {
-        self.def().industry.map_or("Банки", |i| i.def().name)
+    pub fn industry_name(self) -> Key {
+        self.def().industry.map_or(Key("Банки"), |i| i.def().name)
     }
 }
 

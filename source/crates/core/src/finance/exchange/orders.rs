@@ -1,6 +1,7 @@
 //! Встречные заявки исполняются по цене из книги, при равной цене — по очереди.
 
 use super::*;
+use di_lang::{Key, Phrase, money, phrase};
 
 const SPREAD: f64 = 0.01;
 pub const MAX_ORDERS: usize = 20;
@@ -50,9 +51,10 @@ impl crate::Company {
             Side::Sell => {
                 self.portfolio.take(order.stock, count);
                 self.cash += amount;
-                self.notify(format!(
-                    "Биржа: продано {count} акций по {}",
-                    px(order.price)
+                self.notify(phrase!(
+                    "Биржа: продано {count} акций по {price}",
+                    count,
+                    price = px(order.price)
                 ));
             }
         }
@@ -82,14 +84,14 @@ impl World {
 
     pub fn ipo(&mut self, id: CompanyId, count: u32, price: f64) -> Reply {
         if self.companies[id.index()].stage != CompanyStage::Public {
-            return Err("Акции выпускает только АО".into());
+            return Err(phrase!("Акции выпускает только АО"));
         }
         let value = self.net_worth(id) / f64::from(SHARES);
         if !(0.01..=1e7).contains(&price) || price > value + 0.005 || price < value * 0.5 {
-            return Err(format!(
-                "Цена размещения от {} до {}",
-                px(value * 0.5),
-                px(value)
+            return Err(phrase!(
+                "Цена размещения от {from} до {to}",
+                from = px(value * 0.5),
+                to = px(value)
             ));
         }
         let stock = Stock::Public(id);
@@ -100,20 +102,25 @@ impl World {
             SHARES
         };
         if !(1..=free.saturating_sub(CONTROL)).contains(&count) {
-            return Err(format!(
-                "До лимита 49% можно выставить ещё {} акций",
-                free.saturating_sub(CONTROL)
+            return Err(phrase!(
+                "До лимита 49% можно выставить ещё {free} акций",
+                free = free.saturating_sub(CONTROL)
             ));
         }
         if portfolio.orders.len() >= MAX_ORDERS {
-            return Err(format!("Не больше {MAX_ORDERS} заявок"));
+            return Err(phrase!(
+                "Не больше {max_orders} заявок",
+                max_orders = MAX_ORDERS
+            ));
         }
         self.publish(id);
         let message = self.order(id, stock, Side::Sell, count, price)?;
         self.exchange.listings.get_mut(&stock).unwrap().ipo = true;
-        Ok(format!(
-            "IPO: выставлено {count} акций по {}. {message}",
-            px(price)
+        Ok(phrase!(
+            "IPO: выставлено {count} акций по {price}. {message}",
+            count,
+            price = px(price),
+            message
         ))
     }
 
@@ -150,12 +157,12 @@ impl World {
         let index = orders
             .iter()
             .position(|o| o.id == order)
-            .ok_or("Заявка не найдена")?;
+            .ok_or(Key("Заявка не найдена"))?;
         let o = orders.remove(index);
         if o.side == Side::Buy {
             c.cash += o.cost();
         }
-        Ok("Заявка снята".into())
+        Ok(phrase!("Заявка снята"))
     }
 
     fn check_order(
@@ -166,15 +173,15 @@ impl World {
         count: u32,
         price: f64,
         mode: Mode,
-    ) -> Result<f64, String> {
+    ) -> Result<f64, Phrase> {
         if !self.exchange.listings.contains_key(&stock) {
-            return Err("Компания не найдена".into());
+            return Err(phrase!("Компания не найдена"));
         }
         if !(1..=SHARES).contains(&count) {
-            return Err("От 1 до 1 000 000 акций".into());
+            return Err(phrase!("От 1 до 1 000 000 акций"));
         }
         if mode != Mode::Liquidate && !(0.01..=1e7).contains(&price) {
-            return Err("Неверная цена".into());
+            return Err(phrase!("Неверная цена"));
         }
         let price = round2(price);
         let cost = f64::from(count) * price;
@@ -182,25 +189,33 @@ impl World {
         let p = &c.portfolio;
         let own = stock == Stock::Public(id);
         if mode == Mode::Limit && p.orders.len() >= MAX_ORDERS {
-            return Err(format!("Не больше {MAX_ORDERS} заявок"));
+            return Err(phrase!(
+                "Не больше {max_orders} заявок",
+                max_orders = MAX_ORDERS
+            ));
         }
         match side {
             Side::Buy if mode == Mode::Margin => {
                 if own {
-                    return Err("Свои акции с плечом не покупают".into());
+                    return Err(phrase!("Свои акции с плечом не покупают"));
                 }
                 if p.margin + cost > MARGIN_MAX * (self.holdings(id) + cost) {
-                    return Err("Плечо не больше ×2".into());
+                    return Err(phrase!("Плечо не больше ×2"));
                 }
             }
             Side::Buy if c.cash < cost => {
-                return Err(format!("Не хватает денег: нужно {}", money(cost)));
+                return Err(phrase!(
+                    "Не хватает денег: нужно {cost}",
+                    cost = money(cost)
+                ));
             }
             Side::Sell if own && p.available(stock) < count + CONTROL => {
-                return Err("Контроль остаётся у владельца: продать можно до 49%".into());
+                return Err(phrase!(
+                    "Контроль остаётся у владельца: продать можно до 49%"
+                ));
             }
             Side::Sell if p.available(stock) < count => {
-                return Err("Недостаточно свободных акций".into());
+                return Err(phrase!("Недостаточно свободных акций"));
             }
             _ => {}
         }
@@ -274,7 +289,7 @@ impl World {
         let mut message = if let Some(last) = last {
             r.price = last;
             r.traded = true;
-            let verb = match side {
+            let done = match side {
                 Side::Buy => {
                     *c.portfolio.shares.entry(stock).or_default() += filled;
                     if mode == Mode::Margin {
@@ -283,19 +298,20 @@ impl World {
                     } else {
                         c.cash -= paid;
                     }
-                    "Куплено"
+                    Key("Куплено {n} акций по {price}")
                 }
                 Side::Sell => {
                     c.portfolio.take(stock, filled);
                     c.cash += paid;
-                    "Продано"
+                    Key("Продано {n} акций по {price}")
                 }
             };
-            format!("{verb} {filled} акций по {}", px(paid / f64::from(filled)))
+            let price = px(paid / f64::from(filled));
+            Phrase::new(done.0, [("n", filled.into()), ("price", price.into())])
         } else if mode != Mode::Limit {
-            return Err("Сделок нет".into());
+            return Err(phrase!("Сделок нет"));
         } else {
-            "Сделок нет".into()
+            phrase!("Сделок нет")
         };
         if left > 0 && mode == Mode::Limit {
             let order = Order {
@@ -309,7 +325,11 @@ impl World {
                 c.cash -= order.cost();
             }
             c.portfolio.orders.push(order);
-            message.push_str(&format!(" · в книге {left} по {}", px(price)));
+            message = message.then(phrase!(
+                " · в книге {left} по {price}",
+                left,
+                price = px(price)
+            ));
         }
         Ok(message)
     }

@@ -1,22 +1,23 @@
 //! Характеристики персонажа и связанные с ними формулы.
 
 use crate::config::{BASE_ENERGY, MAX_STAT};
+use di_lang::Key;
 
 #[derive(Debug)]
 pub struct StatDef {
-    pub name: &'static str,
-    pub desc: &'static str,
+    pub name: Key,
+    pub desc: Key,
 }
 
 keyed_table! {
     /// Характеристика персонажа, уровень `1..=MAX_STAT`: растёт от работы и обучения.
     pub enum Stat: StatDef {
-        Intellect = "int" => StatDef { name: "Интеллект", desc: "+5% опыта за ур.; аналитика с 3 ур.; разведка недр" },
-        Charisma = "cha" => StatDef { name: "Харизма", desc: "+1% привлекательности магазинов и +0.5% к оптовой цене за ур.; касса и реклама" },
-        Strength = "str" => StatDef { name: "Сила", desc: "+5 к макс. энергии и +10% к ручной работе с грузами за ур." },
-        Dexterity = "dex" => StatDef { name: "Ловкость", desc: "+10% к ручной сборке и +0.5 к качеству за ур." },
-        Leadership = "lead" => StatDef { name: "Лидерство", desc: "+1% к мощности всех отделов за ур." },
-        Trade = "trade" => StatDef { name: "Торговля", desc: "−0.5% к цене импорта и +0.5% к оптовой цене за ур." },
+        Intellect = "int" => StatDef { name: Key("Интеллект"), desc: Key("+5% опыта за ур.; аналитика с 3 ур.; разведка недр") },
+        Charisma = "cha" => StatDef { name: Key("Харизма"), desc: Key("+1% привлекательности магазинов и +0.5% к оптовой цене за ур.; касса и реклама") },
+        Strength = "str" => StatDef { name: Key("Сила"), desc: Key("+5 к макс. энергии и +10% к ручной работе с грузами за ур.") },
+        Dexterity = "dex" => StatDef { name: Key("Ловкость"), desc: Key("+10% к ручной сборке и +0.5 к качеству за ур.") },
+        Leadership = "lead" => StatDef { name: Key("Лидерство"), desc: Key("+1% к мощности всех отделов за ур.") },
+        Trade = "trade" => StatDef { name: Key("Торговля"), desc: Key("−0.5% к цене импорта и +0.5% к оптовой цене за ур.") },
     }
 }
 

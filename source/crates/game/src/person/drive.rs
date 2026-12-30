@@ -7,6 +7,7 @@ use di_core::{
     Command,
     config::{DRIVE_ARRIVE, DRIVE_LIMIT},
 };
+use di_lang::{num, tr};
 
 use super::{Shapes, Toast, Walker, Walking, collide::Surroundings, send_place};
 use crate::{
@@ -72,10 +73,11 @@ impl Ride {
         let truck = self.truck?;
         let far = Vec2::new(truck.pos.x, truck.pos.z).distance(self.dest);
         let left = (DRIVE_LIMIT as f32 - self.time).max(0.0) as u32;
-        Some(format!(
-            "WASD — руль · до получателя {far:.0} · осталось {}:{:02} · X — отказаться",
-            left / 60,
-            left % 60
+        Some(tr!(
+            "WASD — руль · до получателя {distance} · осталось {minutes}:{seconds} · X — отказаться",
+            distance = num(far, 0),
+            minutes = left / 60,
+            seconds = format!("{:02}", left % 60)
         ))
     }
 }

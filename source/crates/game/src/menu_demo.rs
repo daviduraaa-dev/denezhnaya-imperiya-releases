@@ -237,7 +237,7 @@ fn step(
             next(&mut demo, Step::Help);
         }
         Step::Help if waited > 0.5 => {
-            demo.queue = vec![KeyCode::ArrowDown; 5];
+            demo.queue = vec![KeyCode::ArrowDown; 6];
             demo.queue.insert(0, KeyCode::Escape);
             demo.queue.push(KeyCode::Enter);
             next(&mut demo, Step::Helped);

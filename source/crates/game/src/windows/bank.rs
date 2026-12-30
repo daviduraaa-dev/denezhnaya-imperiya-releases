@@ -4,12 +4,13 @@
 use di_core::{
     BuildingId, Country, Game, UnitRef,
     finance::{Bank, DEPOSIT_TERMS, LOAN_TERMS, MORTGAGE_TERMS, Terms, annuity, building_value},
-    format::money,
 };
+use di_lang::{Key, Phrase, num, phrase, tr};
 
 use super::accounts::Draft;
 use super::exchange::{Deed as Window, Tab, field, item, percent, titled};
 use super::{Item, Line, city_of_character};
+use crate::lines::money;
 use crate::lines::{Field, Tone};
 use crate::stickers::Sticker;
 use crate::widgets::LIGHT;
@@ -175,10 +176,14 @@ fn best_pledge(game: &Game) -> f64 {
 /// Поле суммы: одно на все разделы банка.
 pub fn amount_field(state: &State) -> Line {
     field(
-        "Сумма:",
+        tr!("Сумма:"),
         Field::BankAmount,
         money(state.amount),
-        &[("$10 тыс.", 1e4), ("$100 тыс.", 1e5), ("$1 млн", 1e6)],
+        &[
+            (Key("$10 тыс."), 1e4),
+            (Key("$100 тыс."), 1e5),
+            (Key("$1 млн"), 1e6),
+        ],
     )
 }
 
@@ -207,9 +212,9 @@ pub fn list(country: &Country, game: &Game, state: &State) -> Vec<Terms> {
     // стабильная сортировка: равные остаются в порядке «госбанк, банки страны, городские»
     let down = |x: Option<f64>| -x.unwrap_or(-1.0);
     banks.sort_by(|a, b| match state.sort {
-        Sort::Name => a.name.cmp(&b.name),
+        Sort::Name => a.name.to_string().cmp(&b.name.to_string()),
         Sort::Place => {
-            let place = |t: &Terms| t.city.map(|c| country.city(c).name.as_str());
+            let place = |t: &Terms| t.city.map(|c| country.city(c).name.to_string());
             place(a).cmp(&place(b))
         }
         Sort::Deposit => down(best_deposit(a)).total_cmp(&down(best_deposit(b))),
@@ -238,7 +243,7 @@ fn deed(label: impl Into<String>, deed: Deed, tone: Tone) -> Item {
 }
 
 /// Банк, где работает, лучший вклад, кредит, сколько даст.
-const WIDTHS: [f32; 5] = [198., 124., 64., 66., 98.];
+const WIDTHS: [f32; 5] = [178., 124., 74., 78., 96.];
 
 fn or_dash(rate: Option<f64>) -> String {
     rate.map_or("—".into(), percent)
@@ -251,56 +256,57 @@ pub fn contents(country: &Country, game: &Game, state: &State) -> (Vec<Line>, Ve
         .and_then(|bank| game.world.bank_terms(country, game.player, bank).ok())
         .unwrap_or_else(|| chosen.clone());
     let credit = &game.company().credit;
-    let mut left = vec![Line::Text(format!(
-        "→ Вы работаете с: {} · ключевая ставка {} · ваш рейтинг {:.0}",
-        chosen.name,
-        percent(credit.key),
-        credit.rating.floor()
+    let mut left = vec![Line::Text(tr!(
+        "→ Вы работаете с: {bank} · ключевая ставка {key} · ваш рейтинг {rating}",
+        bank = &chosen.name,
+        key = percent(credit.key),
+        rating = num(credit.rating.floor(), 0)
     ))];
     if let Some(name) = state.lost(country, game) {
-        left.push(Line::Bad(format!(
-            "Банка «{name}» больше нет. Пока вы работаете с государственным."
+        left.push(Line::Bad(tr!(
+            "Банка «{name}» больше нет. Пока вы работаете с государственным.",
+            name
         )));
     }
     let here = city_of_character(game, country);
-    let place = |place, name: &str| {
+    let place = |place, name: String| {
         let tone = Tone::chosen(state.place == place);
         deed(name, Deed::Place(place), tone)
     };
     left.push(Line::Row(vec![
-        place(Place::Anywhere, "Все места"),
-        place(Place::Country, "По стране"),
+        place(Place::Anywhere, tr!("Все места")),
+        place(Place::Country, tr!("По стране")),
         place(
             Place::Here,
-            &format!("В городе: {}", country.city(here).name),
+            tr!("В городе: {city}", city = &country.city(here).name),
         ),
-        place(Place::Mine, "Где мои здания"),
+        place(Place::Mine, tr!("Где мои здания")),
     ]));
-    let kind = |kind, name: &str| deed(name, Deed::Kind(kind), Tone::chosen(state.kind == kind));
+    let kind = |kind, name: String| deed(name, Deed::Kind(kind), Tone::chosen(state.kind == kind));
     left.push(Line::Row(vec![
-        kind(Kind::All, "Все банки"),
-        kind(Kind::State, "Государственный"),
-        kind(Kind::Private, "Частные"),
-        kind(Kind::Clients, "Где мои счета"),
+        kind(Kind::All, tr!("Все банки")),
+        kind(Kind::State, tr!("Государственный")),
+        kind(Kind::Private, tr!("Частные")),
+        kind(Kind::Clients, tr!("Где мои счета")),
     ]));
     left.push(amount_field(state));
     left.push(Line::Row(vec![deed(
-        "Только те, кто даст мне эту сумму в долг",
+        tr!("Только те, кто даст мне эту сумму в долг"),
         Deed::Lends(!state.lends),
         Tone::chosen(state.lends),
     )]));
-    let header = |sort, name: &str| {
+    let header = |sort, name: String| {
         let tone = Tone::chosen(state.sort == sort);
         deed(name, Deed::Sort(sort), tone)
     };
     let banks = list(country, game, state);
     left.push(Line::Header(
         vec![
-            header(Sort::Name, &format!("Банк ({})", banks.len())),
-            header(Sort::Place, "Где"),
-            header(Sort::Deposit, "Вклад"),
-            header(Sort::Loan, "Кредит"),
-            header(Sort::Limit, "Даст до"),
+            header(Sort::Name, tr!("Банк ({count})", count = banks.len())),
+            header(Sort::Place, tr!("Где")),
+            header(Sort::Deposit, tr!("Вклад")),
+            header(Sort::Loan, tr!("Кредит")),
+            header(Sort::Limit, tr!("Даст до")),
         ],
         &WIDTHS,
     ));
@@ -308,21 +314,21 @@ pub fn contents(country: &Country, game: &Game, state: &State) -> (Vec<Line>, Ve
         let mark = if t.bank == chosen.bank { "→ " } else { "" };
         // у городского банка город и так в соседнем столбце
         let name = match t.bank {
-            Bank::City(_) => "Городской банк",
-            _ => t.name.as_str(),
+            Bank::City(_) => tr!("Городской банк"),
+            _ => t.name.to_string(),
         };
         let limit = match t.loan.filter(|_| t.no_loan.is_none()) {
             Some(_) => money(t.limit),
-            None if t.mortgage.is_some() && t.no_loan.is_none() => "под залог".into(),
-            None if t.no_loan.is_some() => "отказ".into(),
+            None if t.mortgage.is_some() && t.no_loan.is_none() => tr!("под залог"),
+            None if t.no_loan.is_some() => tr!("отказ"),
             None => "—".into(),
         };
         left.push(Line::Record(
             Sticker::Bank,
             vec![
                 format!("{mark}{name}"),
-                t.city.map_or("вся страна".into(), |c| {
-                    country.city(c).name.clone()
+                t.city.map_or(tr!("вся страна"), |c| {
+                    country.city(c).name.to_string()
                 }),
                 or_dash(best_deposit(t)),
                 or_dash(t.loan.or(t.mortgage)),
@@ -336,16 +342,15 @@ pub fn contents(country: &Country, game: &Game, state: &State) -> (Vec<Line>, Ve
     if banks.is_empty() {
         left.push(Line::Note(
             match (state.place, state.lends) {
-                (_, true) => "Такую сумму никто не даст. Уменьшите её или уберите другие фильтры.",
+                (_, true) => tr!("Такую сумму никто не даст. Уменьшите её или уберите другие фильтры."),
                 (Place::Here, _) => {
-                    "Своих банков в этом городе нет: они есть в крупных городах. Банки «По стране» работают и здесь."
+                    tr!("Своих банков в этом городе нет: они есть в крупных городах. Банки «По стране» работают и здесь.")
                 }
                 (Place::Mine, _) => {
-                    "В городах, где стоят ваши здания, своих банков нет. Банки «По стране» работают везде."
+                    tr!("В городах, где стоят ваши здания, своих банков нет. Банки «По стране» работают везде.")
                 }
-                _ => "Таких банков нет. Уберите часть фильтров.",
-            }
-            .into(),
+                _ => tr!("Таких банков нет. Уберите часть фильтров."),
+            },
         ));
     }
     (left, card(country, game, state, &viewed, &chosen))
@@ -362,8 +367,8 @@ fn cells(a: impl Into<String>, b: impl Into<String>, c: impl Into<String>) -> Li
     )
 }
 
-fn head(a: &str, b: &str, c: &str) -> Line {
-    Line::Cells(vec![a.into(), b.into(), c.into()], &TERMS, LIGHT)
+fn head(a: String, b: String, c: String) -> Line {
+    Line::Cells(vec![a, b, c], &TERMS, LIGHT)
 }
 
 /// Проценты по вкладу за срок: начисляются каждый день.
@@ -373,11 +378,15 @@ pub fn interest(amount: f64, rate: f64, months: u32) -> f64 {
 
 /// Платёж в месяц и переплата за весь срок.
 fn schedule(amount: f64, rate: f64, terms: &[u32]) -> Vec<Line> {
-    let mut out = vec![head("Срок", "Платёж в месяц", "Переплата за срок")];
+    let mut out = vec![head(
+        tr!("Срок"),
+        tr!("Платёж в месяц"),
+        tr!("Переплата за срок"),
+    )];
     out.extend(terms.iter().map(|&months| {
         let pay = annuity(amount, rate, months);
         cells(
-            format!("{months} мес."),
+            tr!("{months} мес.", months),
             money(pay),
             money(pay * f64::from(months) - amount),
         )
@@ -389,139 +398,142 @@ fn schedule(amount: f64, rate: f64, terms: &[u32]) -> Vec<Line> {
 fn card(country: &Country, game: &Game, state: &State, t: &Terms, chosen: &Terms) -> Vec<Line> {
     let (credit, sum) = (&game.company().credit, state.amount);
     let owner = match t.bank {
-        Bank::State => "государство".into(),
-        Bank::National(_) => "частный банк".into(),
-        Bank::City(_) => "частный банк города".into(),
-        Bank::Company(account) => {
-            format!("«{}»", game.world.companies[account.owner.index()].name)
-        }
+        Bank::State => tr!("государство"),
+        Bank::National(_) => tr!("частный банк"),
+        Bank::City(_) => tr!("частный банк города"),
+        Bank::Company(account) => super::quoted(&game.world.companies[account.owner.index()].name),
     };
-    let place = t.city.map_or("работает по всей стране".into(), |c| {
-        format!("город {}", country.city(c).name)
+    let place = t.city.map_or(tr!("работает по всей стране"), |c| {
+        tr!("город {city}", city = &country.city(c).name)
     });
     let mut out = vec![
-        titled(Sticker::Bank, Line::Title(t.name.clone())),
+        titled(Sticker::Bank, Line::Title(t.name.clone().to_string())),
         Line::Text(format!("{}.", t.about)),
-        Line::Note(format!("Владелец: {owner} · {place}")),
+        Line::Note(tr!("Владелец: {owner} · {place}", owner, place)),
         if t.bank == chosen.bank {
             Line::Entry(
-                "→ Вы работаете с этим банком".into(),
+                tr!("→ Вы работаете с этим банком"),
                 vec![item(
-                    "Открыть вклад или взять кредит",
+                    tr!("Открыть вклад или взять кредит"),
                     Window::Tab(Tab::Accounts),
                     Tone::Go,
                 )],
             )
         } else {
-            let choose = Deed::Choose(t.bank, t.name.clone());
-            Line::Row(vec![deed("Работать с этим банком", choose, Tone::Go)])
+            let choose = Deed::Choose(t.bank, t.name.clone().to_string());
+            Line::Row(vec![deed(tr!("Работать с этим банком"), choose, Tone::Go)])
         },
     ];
 
-    out.push(titled(Sticker::Coin, Line::Heading("Вклады".into())));
+    out.push(titled(Sticker::Coin, Line::Heading(tr!("Вклады"))));
     if t.deposits.iter().all(Option::is_none) {
-        out.push(Line::Note("Вкладов не принимает.".into()));
+        out.push(Line::Note(tr!("Вкладов не принимает.")));
     } else {
         out.push(head(
-            "Срок",
-            "Ставка в год",
-            &format!("Проценты с {}", money(sum)),
+            tr!("Срок"),
+            tr!("Ставка в год"),
+            tr!("Проценты с {sum}", sum = money(sum)),
         ));
         for (months, rate) in DEPOSIT_TERMS.into_iter().zip(t.deposits) {
             let Some(rate) = rate else { continue };
             out.push(if months == 0 {
                 let year = money(interest(sum, rate, 12));
-                cells("до востребования", percent(rate), format!("{year} за год"))
+                cells(
+                    tr!("до востребования"),
+                    percent(rate),
+                    tr!("{sum} за год", sum = year),
+                )
             } else {
                 let paid = money(interest(sum, rate, months));
-                cells(format!("{months} мес."), percent(rate), paid)
+                cells(tr!("{months} мес.", months), percent(rate), paid)
             });
         }
         out.push(Line::Note(match t.insured {
-            None => "Вклад вернётся целиком: банк не разоряется. Срочный вклад досрочно — без процентов."
-                .into(),
-            Some(most) => format!(
-                "Если банк закроется, государство вернёт до {}, остальное пропадёт.",
-                money(most)
-            ),
+            None => tr!("Вклад вернётся целиком: банк не разоряется. Срочный вклад досрочно — без процентов."),
+            Some(most) => tr!("Если банк закроется, государство вернёт до {sum}, остальное пропадёт.", sum = money(most)),
         }));
-        out.extend(t.no_deposit.clone().map(|why| refusal("Вклад", why)));
+        out.extend(
+            t.no_deposit
+                .clone()
+                .map(|why| refusal(phrase!("Вклад сейчас не оформят. {reason}.", reason = why))),
+        );
     }
 
-    out.push(titled(
-        Sticker::Money,
-        Line::Heading("Кредит бизнесу".into()),
-    ));
+    out.push(titled(Sticker::Money, Line::Heading(tr!("Кредит бизнесу"))));
     match t.loan {
-        None => out.push(Line::Note("Кредитов бизнесу не выдаёт.".into())),
+        None => out.push(Line::Note(tr!("Кредитов бизнесу не выдаёт."))),
         Some(rate) => {
-            out.push(Line::Text(format!(
-                "Ставка {} в год · {} {}",
-                percent(rate),
-                if t.no_loan.is_none() {
-                    "сейчас дадут до"
-                } else {
-                    "предел для вас"
-                },
-                money(t.limit)
-            )));
-            out.push(Line::Note(format!("Расчёт на {}:", money(sum))));
+            let limit = money(t.limit);
+            out.push(Line::Text(if t.no_loan.is_none() {
+                tr!(
+                    "Ставка {rate} в год · сейчас дадут до {limit}",
+                    rate = percent(rate),
+                    limit
+                )
+            } else {
+                tr!(
+                    "Ставка {rate} в год · предел для вас {limit}",
+                    rate = percent(rate),
+                    limit
+                )
+            }));
+            out.push(Line::Note(tr!("Расчёт на {sum}:", sum = money(sum))));
             out.extend(schedule(sum, rate, &LOAN_TERMS));
         }
     }
     if let Some(rate) = t.mortgage {
         out.push(titled(
             Sticker::Office,
-            Line::Heading("Ипотека под здание".into()),
+            Line::Heading(tr!("Ипотека под здание")),
         ));
         let best = (best_pledge(game) * t.mortgage_share).floor();
-        out.push(Line::Text(format!(
-            "Ставка {} в год · до {:.0}% оценки здания{}",
-            percent(rate),
-            t.mortgage_share * 100.0,
-            if best > 0.0 {
-                format!(" · под ваше лучшее — {}", money(best))
+        out.push(Line::Text(tr!(
+            "Ставка {rate} в год · до {share}% оценки здания{pledge}",
+            rate = percent(rate),
+            share = num(t.mortgage_share * 100.0, 0),
+            pledge = if best > 0.0 {
+                tr!(" · под ваше лучшее — {sum}", sum = money(best))
             } else {
-                " · свободных зданий нет".into()
+                tr!(" · свободных зданий нет")
             }
         )));
         out.extend(schedule(sum, rate, &MORTGAGE_TERMS));
     }
     if t.loan.is_some() || t.mortgage.is_some() {
         out.push(if t.min_rating > -100.0 {
-            Line::Note(format!(
-                "Нужен рейтинг от {}, у вас {:.0}. Предел зависит от капитала, рейтинга и уже взятых кредитов.",
-                t.min_rating,
-                credit.rating.floor()
-            ))
+            Line::Note(tr!("Нужен рейтинг от {needed}, у вас {rating}. Предел зависит от капитала, рейтинга и уже взятых кредитов.", needed = t.min_rating, rating = num(credit.rating.floor(), 0)))
         } else {
-            Line::Note("Даёт при любом рейтинге. Предел зависит от капитала, рейтинга и уже взятых кредитов.".into())
+            Line::Note(tr!("Даёт при любом рейтинге. Предел зависит от капитала, рейтинга и уже взятых кредитов."))
         });
         if game.company().affairs.loan() > 0.0 && !matches!(t.bank, Bank::Company(_)) {
-            out.push(Line::Note(
-                "В ставку входит +1% за плохую репутацию компании.".into(),
-            ));
+            out.push(Line::Note(tr!(
+                "В ставку входит +1% за плохую репутацию компании."
+            )));
         }
-        out.extend(t.no_loan.clone().map(|why| refusal("Кредит", why)));
+        out.extend(
+            t.no_loan
+                .clone()
+                .map(|why| refusal(phrase!("Кредит сейчас не оформят. {reason}.", reason = why))),
+        );
     }
 
     out.push(titled(
         Sticker::Briefcase,
-        Line::Heading("Ваши счета здесь".into()),
+        Line::Heading(tr!("Ваши счета здесь")),
     ));
     let (saved, debt) = accounts(game, t.bank);
     out.push(if is_client(game, t.bank) {
-        Line::Text(format!(
-            "На вкладах {} · долг {}",
-            money(saved),
-            money(debt)
+        Line::Text(tr!(
+            "На вкладах {saved} · долг {debt}",
+            saved = money(saved),
+            debt = money(debt)
         ))
     } else {
-        Line::Note("Вкладов и кредитов здесь нет.".into())
+        Line::Note(tr!("Вкладов и кредитов здесь нет."))
     });
     out
 }
 
-fn refusal(what: &str, why: String) -> Line {
-    Line::Bad(format!("{what} сейчас не оформят. {why}."))
+fn refusal(why: Phrase) -> Line {
+    Line::Bad(why.into())
 }

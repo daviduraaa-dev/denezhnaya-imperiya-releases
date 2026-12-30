@@ -19,6 +19,7 @@ mod shift;
 mod work;
 
 use bevy_tasks::{ParallelSlice, TaskPool};
+use di_lang::phrase;
 
 use crate::bots::Bot;
 use crate::company::{Company, CompanyId};
@@ -144,10 +145,10 @@ impl World {
         for (company, results) in self.companies.iter_mut().zip(results) {
             for (line, stage) in results.discoveries {
                 news.technology(cities.day, &company.name, line, stage);
-                company.notify(format!(
-                    "Исследования · {}: «{}» освоено!",
-                    line.def().name,
-                    line.stage_name(stage)
+                company.notify(phrase!(
+                    "Исследования · {line}: «{stage}» освоено!",
+                    line = line.def().name,
+                    stage = line.stage_name(stage)
                 ));
             }
             if company.away {

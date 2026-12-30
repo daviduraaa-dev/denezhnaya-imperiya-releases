@@ -2,6 +2,7 @@
 
 use std::sync::LazyLock;
 
+use di_core::Phrase;
 use di_core::company::OwnedBuilding;
 use di_core::country::HaulierId;
 use di_core::economy::{Purpose, World, firm_by_key};
@@ -130,7 +131,7 @@ fn building(id: u32, row: &Value) -> OwnedBuilding {
 
 fn company(row: &Value) -> Company {
     let mut company = Company::new(CompanyStage::Sole);
-    company.name = text(&row["name"]).into();
+    company.name = Phrase::raw(text(&row["name"]).to_owned());
     company.cash = num(&row["cash"]);
     company.energy = num(&row["energy"]);
     for (stat, level) in pairs(&row["stats"]) {

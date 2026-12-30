@@ -1,6 +1,7 @@
 //! Экран загрузки города: закрывает мир, пока строится новый.
 
 use bevy::prelude::*;
+use di_lang::{Key, tr};
 
 use super::{
     GameCountry,
@@ -27,16 +28,16 @@ struct Title;
 struct Bar;
 
 /// Советы из `Loader.lua` и экрана входа исходной игры.
-const TIPS: [&str; 9] = [
-    "Свои стройматериалы дешевле покупных.",
-    "Платите выше средней по городу — растёт квалификация и качество.",
-    "Разведка находит скрытые месторождения вне жилой застройки.",
-    "В других городах другие цены — возите товар туда, где дороже.",
-    "Следите за прибылью в «Сводках», чтобы не уйти в минус.",
-    "Отдел «Исследования» поднимает технологии всей отрасли.",
-    "Ставьте ферму на плодородной земле — слой «Почва» на карте.",
-    "Магазины в центре города видят больше покупателей.",
-    "Люди переезжают туда, где есть работа и хорошая медицина.",
+const TIPS: [Key; 9] = [
+    Key("Свои стройматериалы дешевле покупных."),
+    Key("Платите выше средней по городу — растёт квалификация и качество."),
+    Key("Разведка находит скрытые месторождения вне жилой застройки."),
+    Key("В других городах другие цены — возите товар туда, где дороже."),
+    Key("Следите за прибылью в «Сводках», чтобы не уйти в минус."),
+    Key("Отдел «Исследования» поднимает технологии всей отрасли."),
+    Key("Ставьте ферму на плодородной земле — слой «Почва» на карте."),
+    Key("Магазины в центре города видят больше покупателей."),
+    Key("Люди переезжают туда, где есть работа и хорошая медицина."),
 ];
 
 fn open(mut commands: Commands, assets: Res<AssetServer>, time: Res<Time<Real>>) {
@@ -59,7 +60,7 @@ fn open(mut commands: Commands, assets: Res<AssetServer>, time: Res<Time<Real>>)
         children![
             (
                 Title,
-                Text::new("Денежная империя"),
+                Text::new(tr!("Денежная империя")),
                 TextFont::from_font_size(40.0).with_font(bold.clone()),
             ),
             (
@@ -83,7 +84,7 @@ fn open(mut commands: Commands, assets: Res<AssetServer>, time: Res<Time<Real>>)
                 )],
             ),
             (
-                Text::new(format!("Совет: {tip}")),
+                Text::new(tr!("Совет: {tip}", tip)),
                 TextFont::from_font_size(20.0).with_font(bold),
                 TextColor(Color::srgb_u8(170, 190, 220)),
             ),
@@ -105,7 +106,7 @@ fn update(
         return;
     };
     if active.is_added() {
-        title.0 = country.0.city(active.id).name.clone();
+        title.0 = country.0.city(active.id).name.clone().to_string();
     }
     let (done, total) = active.progress;
     let width = percent(100.0 * done as f32 / total.max(1) as f32);

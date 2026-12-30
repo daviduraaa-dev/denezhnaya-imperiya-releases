@@ -2,6 +2,7 @@
 //! длина прежняя — их отличие от прошлых (XOR), которое сжимается намного лучше. TCP доставляет всё
 //! и по порядку, поэтому хозяин точно знает, что у клиента уже есть.
 
+use di_lang::Key;
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{self, Read, Write};
 use std::sync::Arc;
@@ -152,7 +153,7 @@ pub(super) fn unpack(parts: &mut Parts, packed: &[u8]) -> io::Result<Pace> {
     let mut input = DeflateDecoder::new(packed).take(MAX_FRAME as u64 + 1);
     input.read_to_end(&mut data)?;
     if data.len() > MAX_FRAME {
-        return Err(invalid("Слишком большая партия"));
+        return Err(invalid(Key("Слишком большая партия")));
     }
     let message: Message = read(&data)?;
     for key in message.gone {
@@ -161,13 +162,13 @@ pub(super) fn unpack(parts: &mut Parts, packed: &[u8]) -> io::Result<Pace> {
     for (key, differs, mut now) in message.changed {
         if differs {
             let was = parts.get(&key).filter(|was| was.len() == now.len());
-            let was = was.ok_or_else(|| invalid("Часть партии пропущена"))?;
+            let was = was.ok_or_else(|| invalid(Key("Часть партии пропущена")))?;
             now.iter_mut().zip(was).for_each(|(a, b)| *a ^= b);
         }
         parts.insert(key, now);
     }
     if parts.values().map(Vec::len).sum::<usize>() > MAX_FRAME {
-        return Err(invalid("Слишком большая партия"));
+        return Err(invalid(Key("Слишком большая партия")));
     }
     Ok(message.pace)
 }
@@ -175,7 +176,7 @@ pub(super) fn unpack(parts: &mut Parts, packed: &[u8]) -> io::Result<Pace> {
 fn read<T: DeserializeOwned>(data: &[u8]) -> io::Result<T> {
     match postcard::take_from_bytes(data) {
         Ok((value, [])) => Ok(value),
-        _ => Err(invalid("Не удаётся прочитать партию")),
+        _ => Err(invalid(Key("Не удаётся прочитать партию"))),
     }
 }
 
@@ -184,7 +185,7 @@ pub(super) fn join(parts: &Parts, pace: Pace, country: &Country) -> io::Result<S
     let part = |key| {
         parts
             .get(&key)
-            .ok_or_else(|| invalid("Партия пришла не целиком"))
+            .ok_or_else(|| invalid(Key("Партия пришла не целиком")))
     };
     let head: Head = read(part(HEAD)?)?;
     let mut cities: Cities = read(part(CITIES)?)?;
@@ -214,7 +215,7 @@ pub(super) fn join(parts: &Parts, pace: Pace, country: &Country) -> io::Result<S
     for (key, data) in parts.range(JOURNALS..) {
         let owner = (key - JOURNALS) as usize / DAYS;
         let list = journals.get_mut(owner);
-        list.ok_or_else(|| invalid("Дневник неизвестной компании"))?
+        list.ok_or_else(|| invalid(Key("Дневник неизвестной компании")))?
             .push(Arc::new(read::<Day>(data)?));
     }
     for (company, mut days) in companies.iter_mut().zip(journals) {

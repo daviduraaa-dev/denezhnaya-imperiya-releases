@@ -38,6 +38,7 @@ use di_core::{
     BuildingId, CityId, Command, PlotId, UnitRef, command::Location, config::WORK_ENERGY,
     country::LOT,
 };
+use di_lang::{Key, Phrase, num, tr};
 
 use crate::city::{
     GameCountry, HiddenLot,
@@ -313,7 +314,7 @@ pub struct Work {
 pub struct Toast {
     /// «E — войти» и подобное.
     pub prompt: Option<String>,
-    pub message: Option<(String, bool)>,
+    pub message: Option<(Phrase, bool)>,
     message_left: f32,
     /// Ждём ответа на свою команду до этого времени.
     awaiting: f32,
@@ -743,12 +744,20 @@ fn interact(
     let now = time.elapsed_secs();
     let energy = game.company().energy;
     toast.prompt = action.as_ref().map(|a| match a {
-        Action::Enter(_, name) => format!("E — войти: {name}"),
-        Action::Exit(_) => "E — выйти на улицу".into(),
+        Action::Enter(_, name) => tr!("E — войти: {name}", name),
+        Action::Exit(_) => tr!("E — выйти на улицу"),
         Action::Work(_, what) => {
-            format!("E — {what} (−{WORK_ENERGY:.0} энергии, есть {energy:.0}) · F — настроить")
+            tr!(
+                "E — {what} (−{cost} энергии, есть {energy}) · F — настроить",
+                what,
+                cost = num(WORK_ENERGY, 0),
+                energy = num(energy, 0)
+            )
         }
-        Action::Empty(at) => format!("Место {} пустое · F — открыть отдел", at.slot + 1),
+        Action::Empty(at) => tr!(
+            "Место {slot} пустое · F — открыть отдел",
+            slot = at.slot + 1
+        ),
     });
     if !pressed {
         return;
@@ -772,7 +781,8 @@ fn interact(
         }
         Some(Action::Work(at, _)) => {
             if energy < WORK_ENERGY {
-                toast.message = Some(("Не хватает энергии: отдохните до завтра".into(), false));
+                toast.message =
+                    Some((Key("Не хватает энергии: отдохните до завтра").into(), false));
                 toast.message_left = 3.0;
                 cues.write(Cue::Error);
                 return;
@@ -911,7 +921,7 @@ fn toasts(
                 Err(e) => (e.clone(), false),
             };
             // отметки у пульта и шаги по улице не объявляем
-            if text == "У рабочего места" || text == "На месте" {
+            if text.is(Key("У рабочего места")) || text.is(Key("На месте")) {
                 continue;
             }
             toast.message = Some((text, ok));

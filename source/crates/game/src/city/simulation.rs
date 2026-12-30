@@ -15,6 +15,7 @@ use di_core::{
     simulation::{Event, Simulation, Snapshot},
 };
 use di_game::lobby::{Friends, Lobby, Play, Preferences, Profile, local_only, saves_folder};
+use di_lang::{Key, Phrase, num, phrase, tr};
 use std::{
     collections::VecDeque,
     net::{IpAddr, Ipv4Addr},
@@ -65,12 +66,12 @@ impl Plugin for SimulationPlugin {
 
 /// Ответ экономики на команду: окна показывают его игроку.
 #[derive(Message, Clone, Debug)]
-pub struct ActionReply(pub Result<String, String>);
+pub struct ActionReply(pub di_core::finance::Reply);
 
 /// Запись партии и возврат в меню. `info` — последнее сообщение о записи для игрока.
 #[derive(Resource, Default)]
 pub struct SaveState {
-    pub info: String,
+    pub info: Phrase,
     /// Игрок попросил выйти в меню: ждём подтверждения записи.
     pub returning: bool,
     /// Запись подтверждена (или партия не загрузилась): пора закрыть партию.
@@ -106,7 +107,7 @@ impl SaveState {
         match session.save() {
             Ok(()) => {
                 self.returning = true;
-                self.info = "Сохраняем партию…".into();
+                self.info = phrase!("Сохраняем партию…");
             }
             Err(e) => self.info = e,
         }
@@ -153,10 +154,12 @@ impl Session {
         }
     }
 
-    pub fn save(&self) -> Result<(), String> {
+    pub fn save(&self) -> Result<(), Phrase> {
         match &self.party {
             Party::Own { simulation, .. } => simulation.save(),
-            Party::Guest(_) => Err("Партию сохраняет хозяин: выйти можно в любой момент".into()),
+            Party::Guest(_) => Err(phrase!(
+                "Партию сохраняет хозяин: выйти можно в любой момент"
+            )),
         }
     }
 
@@ -191,9 +194,9 @@ impl Session {
     }
 
     /// Открыть свою партию для друзей.
-    pub fn open(&mut self, name: &str) -> Result<(), String> {
+    pub fn open(&mut self, name: &str) -> Result<(), Phrase> {
         let Party::Own { host, simulation } = &mut self.party else {
-            return Err("Это партия другого игрока".into());
+            return Err(phrase!("Это партия другого игрока"));
         };
         if host.is_none() {
             // тесты всю сеть не слушают
@@ -203,7 +206,9 @@ impl Session {
                 Ipv4Addr::UNSPECIFIED
             };
             let opened = Host::open(simulation, name, IpAddr::V4(bind));
-            *host = Some(opened.map_err(|e| format!("Не удалось открыть партию. {e}"))?);
+            *host = Some(
+                opened.map_err(|e| phrase!("Не удалось открыть партию. {reason}", reason = e))?,
+            );
         }
         Ok(())
     }
@@ -224,13 +229,13 @@ impl Session {
     }
 
     /// Почему хозяин не принял сообщение гостя.
-    pub fn refusal(&self) -> Option<String> {
+    pub fn refusal(&self) -> Option<Phrase> {
         self.guest()?.refusal()
     }
 
-    pub fn say(&self, text: &str) -> Result<(), String> {
+    pub fn say(&self, text: &str) -> Result<(), Phrase> {
         match &self.party {
-            Party::Own { host, .. } => host.as_ref().ok_or("Партия закрыта")?.say(text),
+            Party::Own { host, .. } => host.as_ref().ok_or(Key("Партия закрыта"))?.say(text),
             Party::Guest(client) => client.say(text),
         }
     }
@@ -375,16 +380,18 @@ fn poll(
             });
         }
         Party::Guest(client) => {
-            const LOST: &str = "Связь с хозяином пропала. Подключаемся снова…";
+            const LOST: Key = Key("Связь с хозяином пропала. Подключаемся снова…");
             let lost = client.status() == Status::Lost;
-            if lost && state.info != LOST {
+            if lost && !state.info.is(LOST) {
                 state.info = LOST.into();
                 // хозяин на эти команды уже не ответит, а окна ждут
                 for _ in session.sounds.lock().unwrap().drain(..) {
-                    replies.write(ActionReply(Err("Связь пропала, повторите действие".into())));
+                    replies.write(ActionReply(Err(phrase!(
+                        "Связь пропала, повторите действие"
+                    ))));
                 }
-            } else if !lost && state.info == LOST {
-                state.info = "Связь восстановлена".into();
+            } else if !lost && state.info.is(LOST) {
+                state.info = phrase!("Связь восстановлена");
             }
         }
     }
@@ -396,22 +403,23 @@ fn poll(
     {
         let p = snapshot.pace;
         let speed = if p.effective == Speed::Paused {
-            "Пауза".into()
+            tr!("Пауза")
         } else if p.effective == Speed::Max {
-            format!("максимум, ×{:.0}", p.rate)
+            tr!("максимум, ×{rate}", rate = num(p.rate, 0))
         } else if p.effective == p.selected {
             format!("×{}", p.selected.factor())
         } else {
-            format!(
-                "×{} (выбрано ×{})",
-                p.effective.factor(),
-                p.selected.factor()
+            tr!(
+                "×{speed} (выбрано ×{selected})",
+                speed = p.effective.factor(),
+                selected = p.selected.factor()
             )
         };
-        window.title = format!(
-            "Денежная империя — день {} — {} — {speed}",
-            snapshot.game.world.cities.day,
-            di_core::format::money(snapshot.game.company().cash)
+        window.title = tr!(
+            "Денежная империя — день {day} — {cash} — {speed}",
+            day = snapshot.game.world.cities.day,
+            cash = di_core::format::money(snapshot.game.company().cash),
+            speed
         );
         current.0 = Some(snapshot);
     }
@@ -431,18 +439,18 @@ fn poll(
             }
             Event::Saved(Ok(day)) => {
                 info!("Сохранён день {day}");
-                state.info = format!("Сохранено · день {day}");
+                state.info = phrase!("Сохранено · день {day}", day);
                 state.close = state.returning;
             }
             Event::Reply(Err(e)) => {
-                window.title = format!("Денежная империя — {e}");
+                window.title = tr!("Денежная империя — {reason}", reason = &e);
                 error!("{e}");
                 replies.write(ActionReply(Err(e)));
             }
             Event::Saved(Err(e)) => {
-                window.title = format!("Денежная империя — {e}");
+                window.title = tr!("Денежная империя — {reason}", reason = &e);
                 error!("{e}");
-                state.info = format!("Не удалось сохранить. {e}");
+                state.info = phrase!("Не удалось сохранить. {reason}", reason = e);
                 state.returning = false;
             }
             Event::Closed(reason) => {
@@ -452,7 +460,7 @@ fn poll(
             Event::LoadError(e) => {
                 error!("{e}");
                 // партия не открылась: назад в меню с причиной
-                state.info = format!("Ошибка загрузки. {e}");
+                state.info = phrase!("Ошибка загрузки. {reason}", reason = e);
                 state.close = true;
             }
         }
@@ -488,7 +496,7 @@ fn input(
     }
     if keys.just_pressed(KeyCode::F5) && !state.returning {
         state.info = match session.save() {
-            Ok(()) => "Сохраняем партию…".into(),
+            Ok(()) => phrase!("Сохраняем партию…"),
             Err(e) => e,
         };
     }
@@ -559,9 +567,9 @@ fn apply_snapshot(
                 skin: look.skin,
                 decor: look.decor,
                 label: if company.away {
-                    format!("{} — не в сети", company.name)
+                    tr!("{company} — не в сети", company = &company.name)
                 } else {
-                    company.name.clone()
+                    company.name.clone().to_string()
                 },
             }
         })

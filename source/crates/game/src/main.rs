@@ -46,6 +46,7 @@ use bevy::{
     window::WindowResolution,
 };
 use di_game::lobby::{LobbyPlugin, Preferences};
+use di_lang::tr;
 
 /// Ключи, с которыми меню не показывается: партия или проверка открываются сразу.
 const DIRECT: [&str; 32] = [
@@ -92,6 +93,7 @@ fn main() -> AppExit {
     let direct = std::env::args().any(|a| DIRECT.contains(&a.as_str()))
         && !std::env::args().any(|a| a == "--net-wait");
     let prefs = Preferences::read();
+    di_game::lobby::speak(prefs);
     let size = city::arg("--size").and_then(|text| {
         let (w, h) = text.split_once('x')?;
         Some((w.parse().ok()?, h.parse().ok()?))
@@ -110,7 +112,7 @@ fn main() -> AppExit {
         vsync.0 &= prefs.vsync;
     }
     let window = Window {
-        title: "Денежная империя".into(),
+        title: tr!("Денежная империя"),
         resolution,
         present_mode: vsync.present_mode(),
         decorations: !film::filming(),

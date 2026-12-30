@@ -2,6 +2,7 @@
 //! команды уходят без ожидания, последний снимок забирается готовым. Мир здесь не считается.
 //! Настройки экрана и звука у каждого свои: хозяину они не уходят.
 
+use di_lang::{Key, Phrase, phrase};
 use std::io::{self, ErrorKind};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -44,7 +45,7 @@ struct Shared {
     places: Mutex<Vec<(CompanyId, Place)>>,
     chat: Mutex<Lines>,
     /// Почему хозяин не принял последнее сообщение.
-    refused: Mutex<Option<String>>,
+    refused: Mutex<Option<Phrase>>,
     status: Mutex<Status>,
     /// Куда писать сообщения хозяину, пока есть связь.
     out: Mutex<Option<SyncSender<ToHost>>>,
@@ -72,7 +73,7 @@ impl Local {
 /// Чем кончилось одно соединение.
 enum End {
     /// Продолжать незачем: отказ хозяина или он закрыл партию.
-    Final(String),
+    Final(Phrase),
     Lost,
 }
 
@@ -80,7 +81,10 @@ impl From<io::Error> for End {
     fn from(e: io::Error) -> Self {
         // партия от хозяина не читается: новая попытка не поможет
         if e.kind() == ErrorKind::InvalidData {
-            Self::Final(format!("{e}. Проверьте, что версии игры одинаковы"))
+            Self::Final(phrase!(
+                "{reason}. Проверьте, что версии игры одинаковы",
+                reason = Phrase::from(e)
+            ))
         } else {
             Self::Lost
         }
@@ -96,10 +100,10 @@ impl Client {
         token: Token,
         code: &str,
         country: Arc<Country>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Phrase> {
         let address = address.trim();
         if address.is_empty() {
-            return Err("Введите адрес хозяина".into());
+            return Err(phrase!("Введите адрес хозяина"));
         }
         let address = if address.contains(':') {
             address.into()
@@ -108,7 +112,7 @@ impl Client {
         };
         let code = clean_code(code);
         if code.len() != CODE {
-            return Err(format!("Код входа — {CODE} букв и цифр"));
+            return Err(phrase!("Код входа — {code} букв и цифр", code = CODE));
         }
         let hello = Hello {
             protocol: PROTOCOL,
@@ -138,7 +142,7 @@ impl Client {
         thread::Builder::new()
             .name("di-net-client".into())
             .spawn(move || own.run())
-            .map_err(|e| e.to_string())?;
+            .map_err(Phrase::from)?;
         Ok(Self {
             shared,
             events: Mutex::new(received),
@@ -178,28 +182,28 @@ impl Client {
     }
 
     /// Отказ хозяина принять сообщение; забирается один раз.
-    pub fn refusal(&self) -> Option<String> {
+    pub fn refusal(&self) -> Option<Phrase> {
         self.shared.refused.lock().unwrap().take()
     }
 
     /// Сообщение всем. Отказ хозяина приходит позже: [`Self::refusal`].
-    pub fn say(&self, text: &str) -> Result<(), String> {
+    pub fn say(&self, text: &str) -> Result<(), Phrase> {
         let text = text.chars().take(CHAT_TEXT).collect();
         self.post(ToHost::Chat(text))
     }
 
-    pub fn send(&self, action: Command) -> Result<(), String> {
+    pub fn send(&self, action: Command) -> Result<(), Phrase> {
         let done = match action {
             Command::Vsync(on) => {
                 self.shared.local.lock().unwrap().vsync = Some(on);
-                "Синхронизация изменена"
+                Key("Синхронизация изменена")
             }
             Command::Settings { settings, vsync } => {
                 *self.shared.local.lock().unwrap() = Local {
                     settings: settings.sanitized(),
                     vsync: Some(vsync),
                 };
-                "Настройки сохранены"
+                Key("Настройки сохранены")
             }
             action => return self.post(ToHost::Command(action)),
         };
@@ -217,13 +221,13 @@ impl Client {
         Ok(())
     }
 
-    fn post(&self, message: ToHost) -> Result<(), String> {
+    fn post(&self, message: ToHost) -> Result<(), Phrase> {
         let out = self.shared.out.lock().unwrap();
         let sent = out.as_ref().map(|out| out.try_send(message));
         match sent {
             Some(Ok(())) => Ok(()),
-            Some(Err(mpsc::TrySendError::Full(_))) => Err("Сеть не успевает за командами".into()),
-            _ => Err("Нет связи с хозяином партии".into()),
+            Some(Err(mpsc::TrySendError::Full(_))) => Err(phrase!("Сеть не успевает за командами")),
+            _ => Err(phrase!("Нет связи с хозяином партии")),
         }
     }
 }
@@ -257,7 +261,7 @@ impl Shared {
             let mut status = self.status.lock().unwrap();
             match *status {
                 Status::Connecting => {
-                    break "Хозяин не отвечает. Проверьте адрес и брандмауэр у хозяина".into();
+                    break phrase!("Хозяин не отвечает. Проверьте адрес и брандмауэр у хозяина");
                 }
                 Status::Playing => {
                     *status = Status::Lost;
@@ -267,7 +271,7 @@ impl Shared {
             }
             drop(status);
             if give_up.is_some_and(|t| Instant::now() > t) {
-                break "Связь с хозяином потеряна".into();
+                break phrase!("Связь с хозяином потеряна");
             }
             thread::sleep(RETRY);
         };
@@ -295,8 +299,11 @@ impl Shared {
         }
         write_frame(&mut stream, &self.hello)?;
         stream.set_read_timeout(Some(ANSWER))?;
-        let (entered, _) = read_frame::<Result<CompanyId, String>>(&mut stream, MAX_REQUEST)?;
-        entered.map_err(End::Final)?;
+        let (entered, _) = read_frame::<Result<CompanyId, Phrase>>(&mut stream, MAX_REQUEST)?;
+        entered.map_err(|reason| {
+            let outdated = reason == Phrase::raw(OUTDATED.0);
+            End::Final(if outdated { OUTDATED.into() } else { reason })
+        })?;
         stream.set_read_timeout(Some(SILENCE))?;
 
         let (out, messages) = mpsc::sync_channel(256);
@@ -330,7 +337,7 @@ impl Shared {
                 ToClient::Pulse => {}
                 ToClient::Chat(new) => chat::receive(&self.chat, new),
                 ToClient::ChatRefused(reason) => {
-                    let reason = chat::cut(&reason, CHAT_TEXT);
+                    let reason = reason.map_text(&|t| chat::cut(t, CHAT_TEXT));
                     *self.refused.lock().unwrap() = Some(reason);
                 }
                 ToClient::Closed(reason) => return Err(End::Final(reason)),

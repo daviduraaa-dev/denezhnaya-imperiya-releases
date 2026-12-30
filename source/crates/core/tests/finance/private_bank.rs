@@ -83,7 +83,7 @@ fn run_on_the_bank_hits_the_company() {
         company
             .notices
             .iter()
-            .any(|n| n.contains("Вкладчикам не хватило"))
+            .any(|n| n.ru().contains("Вкладчикам не хватило"))
     );
 }
 
@@ -156,15 +156,12 @@ fn state_insures_deposits_and_the_owner_repays() {
     let id = |world: &World| world.companies[1].credit.deposits[0].id;
     // у банка деньги есть — вклад возвращает он сам
     let deposit = world.companies[2].credit.deposits[0].id;
-    assert_eq!(
-        world.withdraw(C, deposit),
-        Ok("Вклад закрыт: $50 000".into())
-    );
+    assert_eq!(world.withdraw(C, deposit).unwrap(), "Вклад закрыт: $50 000");
     let bank = world.companies[0].building_mut(BANK.building).unwrap();
     bank.vault.as_mut().unwrap().liquidity = 0.0;
     let deposit = id(&world);
     let text = world.withdraw(B, deposit).unwrap();
-    assert!(text.contains("страхование"), "{text}");
+    assert!(text.ru().contains("страхование"), "{text}");
     assert_eq!(world.companies[1].cash, 1e6);
     let (cash, rating) = (world.companies[0].cash, world.companies[0].credit.rating);
     assert_eq!(vault(&world).owed, 50_000.0);

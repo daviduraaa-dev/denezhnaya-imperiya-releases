@@ -12,6 +12,8 @@ pub mod road;
 #[cfg(test)]
 mod tests;
 
+use crate::widgets::said;
+use di_lang::{Phrase, num, phrase};
 use std::collections::HashMap;
 
 use bevy::{
@@ -303,7 +305,7 @@ fn open(
 }
 
 /// Рейсы игрока через этот город: номер, машина, подпись.
-pub fn cargo(country: &Country, game: &Game, city: CityId) -> Vec<(u32, Kind, String)> {
+pub fn cargo(country: &Country, game: &Game, city: CityId) -> Vec<(u32, Kind, Phrase)> {
     let ships = game.company().shipments.iter();
     ships
         .filter(|s| (s.from_city == city || s.to_city == city) && !s.driving)
@@ -321,7 +323,14 @@ pub fn cargo(country: &Country, game: &Game, city: CityId) -> Vec<(u32, Kind, St
             };
             let (what, amount) = (s.product.def().name, s.lot.amount);
             let other = &country.city(other).name;
-            (s.id, kind, format!("{what} ×{amount:.0} {arrow} {other}"))
+            let text = phrase!(
+                "{what} ×{amount} {arrow} {other}",
+                what,
+                amount = num(amount, 0),
+                arrow,
+                other
+            );
+            (s.id, kind, text)
         })
         .collect()
 }
@@ -360,7 +369,7 @@ fn ships(
         label.always = true;
         let label = commands
             .spawn((
-                Text::new(text),
+                said(text),
                 label,
                 BackgroundColor(Color::srgba_u8(20, 24, 32, 191)),
             ))

@@ -2,11 +2,10 @@
 //! приближает и отдаляет ([`Zoomed`]), под указателем — даты и цены столбца.
 
 use bevy::{picking::hover::HoverMap, prelude::*};
-use di_core::{
-    finance::{Listing, MONTH, px as price_text},
-    format::date,
-};
+use di_core::finance::{Listing, MONTH, px as price_text};
+use di_lang::{Key, num, tr};
 
+use crate::lines::date;
 use crate::lines::{GREEN, PINK};
 use crate::widgets::{GOLD, LIGHT, UiFont, text};
 
@@ -33,11 +32,11 @@ pub enum Look {
 }
 
 impl Look {
-    pub const ALL: [(Self, &'static str); 4] = [
-        (Self::Line, "Линия"),
-        (Self::Columns, "Столбцы"),
-        (Self::Candles, "Свечи"),
-        (Self::Bars, "Бары"),
+    pub const ALL: [(Self, Key); 4] = [
+        (Self::Line, Key("Линия")),
+        (Self::Columns, Key("Столбцы")),
+        (Self::Candles, Key("Свечи")),
+        (Self::Bars, Key("Бары")),
     ];
 }
 
@@ -135,10 +134,10 @@ impl Quotes {
     fn summary(&self, column: Option<usize>) -> String {
         let Some(c) = column.and_then(|i| self.candles.get(i)) else {
             return match (self.candles.first(), self.candles.last()) {
-                (Some(a), Some(b)) => format!(
-                    "{} — {} · колесо над графиком меняет масштаб",
-                    date(a.first),
-                    date(b.last)
+                (Some(a), Some(b)) => tr!(
+                    "{first} — {last} · колесо над графиком меняет масштаб",
+                    first = date(a.first),
+                    last = date(b.last)
                 ),
                 _ => String::new(),
             };
@@ -148,12 +147,13 @@ impl Quotes {
             out += &format!(" — {}", date(c.last));
         }
         let change = (c.close / c.open - 1.0) * 100.0;
-        out += &format!(
-            " · откр. {} · макс. {} · мин. {} · закр. {} ({change:+.1}%)",
-            price_text(c.open),
-            price_text(c.high),
-            price_text(c.low),
-            price_text(c.close)
+        out += &tr!(
+            " · откр. {open} · макс. {high} · мин. {low} · закр. {close} ({change}%)",
+            open = price_text(c.open),
+            high = price_text(c.high),
+            low = price_text(c.low),
+            close = price_text(c.close),
+            change = num(change, 1).plus()
         );
         out
     }
@@ -258,7 +258,12 @@ fn draw(p: &mut ChildSpawnerCommands, root: Entity, quotes: &Quotes, font: &Hand
             };
             for price in grid(low, high) {
                 block(plot, line, Vec2::new(0.0, y(price)), Vec2::new(WIDE, 1.0));
-                label(plot, price_text(price), WIDE + 6.0, y(price) - 7.0);
+                label(
+                    plot,
+                    price_text(price).to_string(),
+                    WIDE + 6.0,
+                    y(price) - 7.0,
+                );
             }
             // даты: не чаще, чем помещаются их подписи
             let every = (90.0 / step).ceil() as usize;

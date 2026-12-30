@@ -570,6 +570,7 @@ fn gallery(
             showcase.0 = Some((inside, kind, units.collect()));
         }
         let key = RoomKey {
+            lang: di_lang::current(),
             building,
             kind,
             units,

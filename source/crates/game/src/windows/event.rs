@@ -10,15 +10,16 @@ use di_core::{
     Command, Country, Game,
     affairs::{By, Choice, EventId, Open, Outcome, Resolved, Scene, Sector, capital},
     clock::Speed,
-    format::money,
     managers::Role,
 };
+use di_lang::{Phrase, num, tr};
 
 use super::{Action, Line, WindowSystems, Windows, managers};
 use crate::city::{
     GameCountry,
     simulation::{ActionReply, Current, SaveState, Session},
 };
+use crate::lines::money;
 use crate::lines::{self, GREEN, Live, PINK, Scrolls, Shown, Tone};
 use crate::stickers::Sticker;
 use crate::widgets::{LIGHT, UiFont, card, card_node};
@@ -45,7 +46,7 @@ pub struct State {
     by_hand: bool,
     /// Ответ отправлен, экономика его ещё не приняла.
     sent: bool,
-    refusal: Option<String>,
+    refusal: Option<Phrase>,
     /// Время общее с друзьями.
     shared: bool,
 }
@@ -137,20 +138,14 @@ pub fn waiting(game: &Game) -> Option<Waiting> {
 
 /// `1 день`, `3 дня`, `14 дней`.
 pub fn days(n: u32) -> String {
-    let word = match (n % 10, n % 100) {
-        (_, 11..=14) => "дней",
-        (1, _) => "день",
-        (2..=4, _) => "дня",
-        _ => "дней",
-    };
-    format!("{n} {word}")
+    tr!("{n} {n|день|дня|дней}", n)
 }
 
 /// Отрасль и место ивента.
 pub fn place(country: &Country, event: EventId, scene: Scene) -> String {
     let city = &country.city(scene.city).name;
     if event.sector == Sector::General {
-        return format!("Вся компания · {city}");
+        return tr!("Вся компания · {city}", city);
     }
     format!(
         "{} · {}, {city}",
@@ -163,20 +158,19 @@ pub fn place(country: &Country, event: EventId, scene: Scene) -> String {
 pub fn changes(reputation: f64, cash: f64, brand: f64) -> String {
     let mut parts = Vec::new();
     if reputation.abs() >= 0.05 {
-        let sign = if reputation > 0.0 { '+' } else { '−' };
-        let points = format!("{:.1}", reputation.abs()).replace(".0", "");
-        parts.push(format!("репутация {sign}{}", points.replace('.', ",")));
+        let change = num(reputation, 1).comma().short().plus().minus();
+        parts.push(tr!("репутация {change}", change));
     }
     if cash > 0.0 {
-        parts.push(format!("доход {}", money(cash)));
+        parts.push(tr!("доход {sum}", sum = money(cash)));
     } else if cash < 0.0 {
-        parts.push(format!("расход {}", money(-cash)));
+        parts.push(tr!("расход {sum}", sum = money(-cash)));
     }
     if brand > 0.0 {
-        parts.push(format!("известность товаров +{brand:.0}"));
+        parts.push(tr!("известность товаров +{brand}", brand = num(brand, 0)));
     }
     if parts.is_empty() {
-        return "ничего не изменится".into();
+        return tr!("ничего не изменится");
     }
     parts.join(", ")
 }
@@ -248,52 +242,52 @@ fn question(country: &Country, game: &Game, open: &Open, state: &State) -> Vec<L
     let mut out = title(country, open.event, open.scene).to_vec();
     let def = open.event.def();
     out.push(Line::Text(def.story.into()));
-    out.push(Line::Heading("Что делать?".into()));
+    out.push(Line::Heading(tr!("Что делать?")));
     for (i, choice) in def.choices.iter().enumerate() {
         let price = open.share(choice.cost);
         let label = if price > 0.0 {
             format!("{}  ·  {}", choice.label, money(price))
         } else {
-            format!("{}  ·  бесплатно", choice.label)
+            tr!("{choice}  ·  бесплатно", choice = choice.label)
         };
         let act = Action::Event(Deed::Choose(i as u8));
         out.push(Line::Button(label, act, Tone::Plain));
         if price > company.cash.max(0.0) {
             let cash = money(company.cash);
-            out.push(Line::Bad(format!("Не хватает денег: на счёте {cash}")));
+            out.push(Line::Bad(tr!("Не хватает денег: на счёте {cash}", cash)));
         }
         out.push(Line::Note(consequences(open, choice)));
     }
     if let Some(refusal) = &state.refusal {
-        out.push(Line::Bad(format!("Не вышло: {refusal}")));
+        out.push(Line::Bad(tr!("Не вышло: {reason}", reason = refusal)));
     }
     let left = open.deadline().saturating_sub(game.world.cities.day);
-    out.push(Line::Heading(format!("На ответ: {}", days(left))));
+    out.push(Line::Heading(tr!("На ответ: {time}", time = days(left))));
     if state.shared {
-        out.push(Line::Note(
-            "Время общее, но на ответ есть не меньше 40 секунд при любой скорости.".into(),
-        ));
+        out.push(Line::Note(tr!(
+            "Время общее, но на ответ есть не меньше 40 секунд при любой скорости."
+        )));
     }
-    out.push(Line::Note(format!(
-        "Потом ответ выберется случайно. Репутация сейчас: {:.0} из 100.",
-        company.affairs.reputation.floor()
+    out.push(Line::Note(tr!(
+        "Потом ответ выберется случайно. Репутация сейчас: {reputation} из 100.",
+        reputation = num(company.affairs.reputation.floor(), 0)
     )));
     if company.managers.get(Role::Affairs).is_none() {
         if !def.major() {
-            let label = "Нанять управляющего делами: мелкое решит он";
+            let label = tr!("Нанять управляющего делами: мелкое решит он");
             out.push(managers::hire(game, Role::Affairs, label));
         }
     } else if def.major() {
-        out.push(Line::Note(
-            "Это крупный ивент: такие управляющий делами оставляет вам.".into(),
-        ));
+        out.push(Line::Note(tr!(
+            "Это крупный ивент: такие управляющий делами оставляет вам."
+        )));
     } else {
-        out.push(Line::Note(
-            "Управляющему делами не хватило денег сверх предела, который вы задали.".into(),
-        ));
+        out.push(Line::Note(tr!(
+            "Управляющему делами не хватило денег сверх предела, который вы задали."
+        )));
     }
     let later = Action::Event(Deed::Close);
-    out.push(Line::Button("Решить позже".into(), later, Tone::Template));
+    out.push(Line::Button(tr!("Решить позже"), later, Tone::Template));
     out
 }
 
@@ -302,11 +296,11 @@ fn result(country: &Country, game: &Game, solved: &Resolved) -> Vec<Line> {
     let mut out = title(country, solved.event, solved.scene).to_vec();
     let outcome = solved.outcome();
     let how = match solved.by {
-        By::Player => "Ваш ответ",
-        By::Chance => "Срок вышел, ответ выбран случайно",
-        By::Managers => "Решил управляющий делами",
+        By::Player => tr!("Ваш ответ"),
+        By::Chance => tr!("Срок вышел, ответ выбран случайно"),
+        By::Managers => tr!("Решил управляющий делами"),
     };
-    out.push(Line::Text(format!("{how}: {}", solved.choice().label)));
+    out.push(Line::Text(super::pair(how, solved.choice().label)));
     out.push(Line::Text(outcome.text.into()));
     let color = |n: f64| match n.total_cmp(&0.0) {
         Ordering::Greater => GREEN,
@@ -322,29 +316,29 @@ fn result(country: &Country, game: &Game, solved: &Resolved) -> Vec<Line> {
     let points = (points * 10.0).round() / 10.0 + 0.0;
     let mut tiles = vec![
         (
-            signed(points, format!("{}", points.abs()).replace('.', ",")),
-            format!(
-                "репутация, теперь {:.0}",
-                game.company().affairs.reputation.floor()
+            signed(points, num(points.abs(), 1).comma().short().to_string()),
+            tr!(
+                "репутация, теперь {reputation}",
+                reputation = num(game.company().affairs.reputation.floor(), 0)
             ),
             color(points),
         ),
         (
-            signed(cash, money(cash.abs())),
-            "деньги".into(),
+            signed(cash, money(cash.abs()).to_string()),
+            tr!("деньги"),
             color(cash),
         ),
     ];
     if outcome.brand > 0.0 {
         tiles.push((
-            format!("+{:.0}", outcome.brand),
-            "известность".into(),
+            num(outcome.brand, 0).plus().to_string(),
+            tr!("известность"),
             GREEN,
         ));
     }
     out.push(Line::Tiles(tiles));
     let close = Action::Event(Deed::Close);
-    out.push(Line::Button("Продолжить".into(), close, Tone::Go));
+    out.push(Line::Button(tr!("Продолжить"), close, Tone::Go));
     out
 }
 

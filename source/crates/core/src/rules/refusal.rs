@@ -1,5 +1,6 @@
 use crate::buildings::Building;
 use crate::country::{Country, FirmId};
+use di_lang::{Phrase, phrase};
 
 /// Почему действие запрещено.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,40 +40,56 @@ pub enum Refusal {
 
 impl Refusal {
     /// Объяснение для игрока.
-    pub fn message(self, country: &Country) -> String {
-        let named = |kind: Building, text: &str| format!("{} {text}", kind.def().name);
+    pub fn message(self, country: &Country) -> Phrase {
         match self {
-            Self::NoSuchPlot => "Неверный участок".into(),
-            Self::OnWater => "На воде строить нельзя".into(),
-            Self::FirmPlot(id) => format!("Участок принадлежит {}", country.firm(id).name),
+            Self::NoSuchPlot => phrase!("Неверный участок"),
+            Self::OnWater => phrase!("На воде строить нельзя"),
+            Self::FirmPlot(id) => {
+                phrase!("Участок принадлежит {firm}", firm = &country.firm(id).name)
+            }
             Self::StageTooLow(kind) => {
                 let stage = kind.def().stage.def().name;
-                named(kind, &format!("может открыть компания со стадии {stage}"))
+                phrase!(
+                    "{building} может открыть компания со стадии {stage}",
+                    building = kind.def().name,
+                    stage
+                )
             }
-            Self::NeedsDeposit(kind) => named(kind, "строится только на месторождении"),
-            Self::NotProspected => "Месторождение не разведано".into(),
-            Self::OilNeedsWell => "Здесь нефть — нужна нефтяная вышка".into(),
-            Self::WellNeedsOil => "Нефтяная вышка ставится только на нефть".into(),
-            Self::NeedsForest(kind) => named(kind, "строится только в лесу"),
-            Self::NeedsOpenLand(kind) => named(kind, "не строят в городской застройке"),
-            Self::AlreadyYours => "Участок уже ваш".into(),
-            Self::OneProductOnly => "Несколько товаров — только у закупки и торгового зала".into(),
-            Self::NoMainProduct => "Сначала выберите основной товар".into(),
-            Self::ProductNotAllowed => "Этот товар здесь недоступен".into(),
-            Self::OtherCategory => "Товар другой категории".into(),
-            Self::ProductRepeated => "Этот товар уже есть в отделе".into(),
-            Self::NoSuchUnit => "Нет отдела".into(),
-            Self::NeedsNoSources => "Этому отделу не нужны поставки".into(),
-            Self::TooManySources(max) => format!("Максимум {max} источников"),
-            Self::OnlyPurchaseBuysOutside => "Покупать на стороне может только закупка".into(),
-            Self::NoPurchaseProduct => "Сначала выберите товар закупки".into(),
-            Self::FirmDoesNotSell => "Эта фирма не продаёт такой товар".into(),
-            Self::NoSuchSource => "Источник не найден".into(),
-            Self::SelfSource => "Нельзя связать отдел с самим собой".into(),
-            Self::AdvertiseSuppliesNothing => "Реклама не поставляет товар".into(),
-            Self::PurchaseFromOtherBuildings => "Закупка берёт товар из других зданий".into(),
-            Self::OnlyInsideBuilding => "Этот отдел берёт товар только внутри здания".into(),
-            Self::AlreadyConnected => "Уже подключено".into(),
+            Self::NeedsDeposit(kind) => phrase!(
+                "{building} строится только на месторождении",
+                building = kind.def().name
+            ),
+            Self::NotProspected => phrase!("Месторождение не разведано"),
+            Self::OilNeedsWell => phrase!("Здесь нефть — нужна нефтяная вышка"),
+            Self::WellNeedsOil => phrase!("Нефтяная вышка ставится только на нефть"),
+            Self::NeedsForest(kind) => phrase!(
+                "{building} строится только в лесу",
+                building = kind.def().name
+            ),
+            Self::NeedsOpenLand(kind) => phrase!(
+                "{building} не строят в городской застройке",
+                building = kind.def().name
+            ),
+            Self::AlreadyYours => phrase!("Участок уже ваш"),
+            Self::OneProductOnly => {
+                phrase!("Несколько товаров — только у закупки и торгового зала")
+            }
+            Self::NoMainProduct => phrase!("Сначала выберите основной товар"),
+            Self::ProductNotAllowed => phrase!("Этот товар здесь недоступен"),
+            Self::OtherCategory => phrase!("Товар другой категории"),
+            Self::ProductRepeated => phrase!("Этот товар уже есть в отделе"),
+            Self::NoSuchUnit => phrase!("Нет отдела"),
+            Self::NeedsNoSources => phrase!("Этому отделу не нужны поставки"),
+            Self::TooManySources(max) => phrase!("Максимум {max} источников", max),
+            Self::OnlyPurchaseBuysOutside => phrase!("Покупать на стороне может только закупка"),
+            Self::NoPurchaseProduct => phrase!("Сначала выберите товар закупки"),
+            Self::FirmDoesNotSell => phrase!("Эта фирма не продаёт такой товар"),
+            Self::NoSuchSource => phrase!("Источник не найден"),
+            Self::SelfSource => phrase!("Нельзя связать отдел с самим собой"),
+            Self::AdvertiseSuppliesNothing => phrase!("Реклама не поставляет товар"),
+            Self::PurchaseFromOtherBuildings => phrase!("Закупка берёт товар из других зданий"),
+            Self::OnlyInsideBuilding => phrase!("Этот отдел берёт товар только внутри здания"),
+            Self::AlreadyConnected => phrase!("Уже подключено"),
         }
     }
 }

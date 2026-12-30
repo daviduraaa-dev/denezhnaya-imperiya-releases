@@ -7,6 +7,7 @@
 
 use bevy::math::Vec3;
 use di_core::{Building, UnitKind};
+use di_lang::{Key, tr};
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use super::shapes::{Frame, Kit, lerp, rgb};
@@ -49,7 +50,7 @@ pub(super) enum Windows {
 /// Размеры: w — ширина (X), d — глубина (Z, вход с +Z), h — высота потолка.
 #[derive(Clone, Copy, Debug)]
 pub struct Dims {
-    pub name: &'static str,
+    pub name: Key,
     pub w: f32,
     pub d: f32,
     pub h: f32,
@@ -84,16 +85,16 @@ impl RoomKind {
             windows,
         };
         match self {
-            Self::Lodge => d("Контора", 40.0, 34.0, 12.0, Windows::Band),
-            Self::Hall => d("Цех", 50.0, 46.0, 20.0, Windows::High),
-            Self::Shop => d("Торговый зал", 42.0, 34.0, 14.0, Windows::Shop),
-            Self::Showroom => d("Автосалон", 50.0, 42.0, 16.0, Windows::Shop),
-            Self::Lab => d("Лаборатории", 46.0, 42.0, 14.0, Windows::Band),
-            Self::Garage => d("Гараж", 50.0, 46.0, 17.0, Windows::High),
-            Self::Office => d("Офис", 48.0, 44.0, 13.0, Windows::Band),
-            Self::Mall => d("Торговый центр", 50.0, 48.0, 24.0, Windows::Shop),
-            Self::Lobby => d("Холл", 40.0, 34.0, 14.0, Windows::Band),
-            Self::Clinic => d("Клиника", 46.0, 42.0, 13.0, Windows::Band),
+            Self::Lodge => d(Key("Контора"), 40.0, 34.0, 12.0, Windows::Band),
+            Self::Hall => d(Key("Цех"), 50.0, 46.0, 20.0, Windows::High),
+            Self::Shop => d(Key("Торговый зал"), 42.0, 34.0, 14.0, Windows::Shop),
+            Self::Showroom => d(Key("Автосалон"), 50.0, 42.0, 16.0, Windows::Shop),
+            Self::Lab => d(Key("Лаборатории"), 46.0, 42.0, 14.0, Windows::Band),
+            Self::Garage => d(Key("Гараж"), 50.0, 46.0, 17.0, Windows::High),
+            Self::Office => d(Key("Офис"), 48.0, 44.0, 13.0, Windows::Band),
+            Self::Mall => d(Key("Торговый центр"), 50.0, 48.0, 24.0, Windows::Shop),
+            Self::Lobby => d(Key("Холл"), 40.0, 34.0, 14.0, Windows::Band),
+            Self::Clinic => d(Key("Клиника"), 46.0, 42.0, 13.0, Windows::Band),
         }
     }
 
@@ -432,7 +433,7 @@ pub fn build(building: Building) -> Room {
             hd - 0.4,
             4.0,
             1.0,
-            "ВЫХОД",
+            tr!("ВЫХОД"),
             rgb(30, 150, 70),
             rgb(255, 255, 255),
             true,
@@ -480,9 +481,9 @@ fn shop(b: &mut Builder, o: Frame, k: Dims, building: Building) {
     let (hw, hd) = (k.w / 2.0, k.d / 2.0);
     // аптека — белые с зелёным полки, заправка — масла и закуски; вывеска по зданию
     let (title, accent) = match building {
-        Building::Pharmacy => ("АПТЕКА", rgb(40, 170, 110)),
-        Building::GasStation => ("АЗС · МАГАЗИН", rgb(220, 60, 50)),
-        _ => ("ОТКРЫТО", rgb(80, 255, 140)),
+        Building::Pharmacy => (tr!("АПТЕКА"), rgb(40, 170, 110)),
+        Building::GasStation => (tr!("АЗС · МАГАЗИН"), rgb(220, 60, 50)),
+        _ => (tr!("ОТКРЫТО"), rgb(80, 255, 140)),
     };
     for sx in [-1.0, 1.0] {
         let x = sx * (hw - 9.0);
@@ -630,7 +631,7 @@ fn showroom(b: &mut Builder, o: Frame, k: Dims) {
         hd - 0.9,
         9.0,
         2.0,
-        "АВТОСАЛОН",
+        tr!("АВТОСАЛОН"),
         rgb(30, 40, 60),
         rgb(255, 220, 80),
         true,
@@ -766,7 +767,7 @@ fn hall(b: &mut Builder, o: Frame, k: Dims) {
         -hd + 0.9,
         12.0,
         2.0,
-        "ТЕХНИКА БЕЗОПАСНОСТИ — ПРЕЖДЕ ВСЕГО",
+        tr!("ТЕХНИКА БЕЗОПАСНОСТИ — ПРЕЖДЕ ВСЕГО"),
         rgb(40, 120, 60),
         rgb(255, 255, 255),
         false,
@@ -838,10 +839,10 @@ fn lodge(b: &mut Builder, o: Frame, k: Dims, building: Building) {
         );
     }
     let title = match building {
-        Building::Mine | Building::OilWell => "КАРТА НЕДР",
-        Building::Forestry => "КАРТА ДЕЛЯНОК",
-        Building::Quarry => "ПЛАН КАРЬЕРА",
-        _ => "КАРТА УЧАСТКОВ",
+        Building::Mine | Building::OilWell => tr!("КАРТА НЕДР"),
+        Building::Forestry => tr!("КАРТА ДЕЛЯНОК"),
+        Building::Quarry => tr!("ПЛАН КАРЬЕРА"),
+        _ => tr!("КАРТА УЧАСТКОВ"),
     };
     b.kit.sign(
         o,
@@ -1139,9 +1140,9 @@ fn office(b: &mut Builder, o: Frame, k: Dims, building: Building) {
         b.chair(o, mx + cx, mz + 3.0, 0.0, rgb(30, 30, 35));
     }
     let plan = if bank {
-        "КУРСЫ ВАЛЮТ"
+        tr!("КУРСЫ ВАЛЮТ")
     } else {
-        "ПЛАН ПРОДАЖ ↑"
+        tr!("ПЛАН ПРОДАЖ ↑")
     };
     b.kit.sign(
         o,
@@ -1182,9 +1183,9 @@ fn office(b: &mut Builder, o: Frame, k: Dims, building: Building) {
         SmoothPlastic,
     );
     let title = if bank {
-        "БАНК"
+        tr!("БАНК")
     } else {
-        "БИЗНЕС-ЦЕНТР"
+        tr!("БИЗНЕС-ЦЕНТР")
     };
     b.kit.sign(
         o,
@@ -1278,16 +1279,16 @@ fn office(b: &mut Builder, o: Frame, k: Dims, building: Building) {
     b.plant(o, hw - 2.5, hd - 8.0, 1.2);
 }
 
-const SHOPS: [(&str, Rgb); 6] = [
-    ("МОДА", rgb(230, 80, 150)),
-    ("ГАДЖЕТЫ", rgb(60, 140, 230)),
-    ("ИГРУШКИ", rgb(250, 190, 40)),
-    ("КНИГИ", rgb(90, 170, 90)),
-    ("ОБУВЬ", rgb(170, 100, 60)),
-    ("СПОРТ", rgb(230, 70, 60)),
+const SHOPS: [(Key, Rgb); 6] = [
+    (Key("МОДА"), rgb(230, 80, 150)),
+    (Key("ГАДЖЕТЫ"), rgb(60, 140, 230)),
+    (Key("ИГРУШКИ"), rgb(250, 190, 40)),
+    (Key("КНИГИ"), rgb(90, 170, 90)),
+    (Key("ОБУВЬ"), rgb(170, 100, 60)),
+    (Key("СПОРТ"), rgb(230, 70, 60)),
 ];
 
-fn boutique(b: &mut Builder, o: Frame, x: f32, z: f32, side: f32, (name, color): (&str, Rgb)) {
+fn boutique(b: &mut Builder, o: Frame, x: f32, z: f32, side: f32, (name, color): (Key, Rgb)) {
     // side: −1 — у левой стены, 1 — у правой; «вперёд» (−Z) — в проход
     let c = o.shift(x, 0.0, z).turn(side * FRAC_PI_2);
     let white = rgb(245, 245, 245);
@@ -1566,7 +1567,7 @@ fn mall(b: &mut Builder, o: Frame, k: Dims) {
         14.0,
         5.0,
         1.4,
-        "КОФЕ",
+        tr!("КОФЕ"),
         rgb(70, 40, 25),
         rgb(255, 230, 180),
         false,
@@ -1593,7 +1594,7 @@ fn mall(b: &mut Builder, o: Frame, k: Dims) {
         hd - 0.9,
         14.0,
         2.4,
-        "ТОРГОВЫЙ ЦЕНТР",
+        tr!("ТОРГОВЫЙ ЦЕНТР"),
         rgb(150, 40, 90),
         rgb(255, 240, 250),
         true,
@@ -1718,7 +1719,7 @@ fn lobby(b: &mut Builder, o: Frame, k: Dims) {
         hd - 0.9,
         8.0,
         1.6,
-        "ДОБРО ПОЖАЛОВАТЬ",
+        tr!("ДОБРО ПОЖАЛОВАТЬ"),
         rgb(60, 40, 30),
         rgb(255, 220, 160),
         true,
@@ -1770,7 +1771,7 @@ fn clinic(b: &mut Builder, o: Frame, k: Dims) {
         hd - 9.3,
         7.0,
         1.4,
-        "РЕГИСТРАТУРА",
+        tr!("РЕГИСТРАТУРА"),
         green,
         rgb(255, 255, 255),
         false,
@@ -1783,8 +1784,11 @@ fn clinic(b: &mut Builder, o: Frame, k: Dims) {
             b.spot(o, "chair", x, z, 0.0);
         }
     }
-    for (name, x) in [("ТЕРАПЕВТ", -14.0), ("ХИРУРГ", 0.0), ("ПЕДИАТР", 14.0)]
-    {
+    for (name, x) in [
+        (tr!("ТЕРАПЕВТ"), -14.0),
+        (tr!("ХИРУРГ"), 0.0),
+        (tr!("ПЕДИАТР"), 14.0),
+    ] {
         b.kit.bx(
             o,
             x,

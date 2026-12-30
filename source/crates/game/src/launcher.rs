@@ -8,12 +8,13 @@ fn main() -> AppExit {
     if lobby::repaired() {
         return AppExit::Success;
     }
+    lobby::speak(lobby::Preferences::read());
     App::new()
         .add_plugins(
             DefaultPlugins
                 .set(WindowPlugin {
                     primary_window: Some(Window {
-                        title: "Денежная империя  ·  Искромир".into(),
+                        title: lobby::launcher_title(),
                         resolution: (1120, 630).into(),
                         ..default()
                     }),

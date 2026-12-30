@@ -1,6 +1,7 @@
 //! Что карта рисует поверх города: сетку, цветной слой, рамку выбранной клетки и найденные
 //! разведкой месторождения; о ненайденных она молчит. Всё, кроме найденных месторождений, видно только на карте.
 
+use crate::widgets::said;
 use bevy::{
     asset::RenderAssetUsages,
     gizmos::{config::GizmoLineConfig, retained::Gizmo},
@@ -8,7 +9,8 @@ use bevy::{
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
 };
-use di_core::{CityId, Country, DepositId, Game, format::money};
+use di_core::{CityId, Country, DepositId, Game};
+use di_lang::{Phrase, phrase, pieces, tr};
 
 use super::{Layer, MapView, STEP, labels::MapLabel};
 use crate::city::{
@@ -201,19 +203,19 @@ fn rebuild_city(
 }
 
 /// Подписи районов и лесов, как в `buildLabels`.
-fn labels_of(city: &di_core::City) -> Vec<(MapLabel, Text)> {
+fn labels_of(city: &di_core::City) -> Vec<(MapLabel, impl Bundle + use<>)> {
     city.districts
         .iter()
         .map(|d| {
             let at = Vec3::new(d.x as f32, 70.0, d.z as f32);
             if d.zone == di_core::Zone::Forest {
                 let label = MapLabel::new(at, 34.0, [150, 230, 150]);
-                (label, Text::new(format!("{}\nлесозаготовка", d.name)))
+                (label, said(phrase!("{name}\nлесозаготовка", name = d.name)))
             } else {
                 let [r, g, b] = d.zone.def().color;
                 let mix = |c: u8| ((f32::from(c) + 255.0) / 2.0).round() as u8;
                 let label = MapLabel::new(at, 48.0, [mix(r), mix(g), mix(b)]);
-                (label, Text::new(d.name))
+                (label, said(Phrase::from(d.name)))
             }
         })
         .collect()
@@ -349,10 +351,10 @@ pub fn marks(
             let deposit = country.deposit(id);
             let name = deposit.resource.def().name;
             let text = if layer {
-                let left = money(game.reserve_left(country, id).floor());
-                format!("{name}\nзапас {}", left.trim_start_matches('$'))
+                let left = pieces(game.reserve_left(country, id).floor());
+                tr!("{name}\nзапас {reserve}", name, reserve = left)
             } else {
-                format!("{name} (разведано)")
+                tr!("{name} (разведано)", name)
             };
             (id, text)
         })

@@ -3,67 +3,68 @@
 //! Здесь только состав, цены и правила; внешний вид — забота графики. Цены — исходные, в Robux:
 //! чем их заменить, решает пользователь (задача 14). Номера товаров разработчика Roblox не переносятся.
 
+use di_lang::{Key, Phrase, phrase};
 use std::sync::LazyLock;
 
 use crate::buildings::Building::{self, *};
 
 #[derive(Debug)]
 pub struct SeriesDef {
-    pub name: &'static str,
-    pub desc: &'static str,
+    pub name: Key,
+    pub desc: Key,
 }
 
 keyed_table! {
     /// Серия скинов: покупается по видам зданий.
     pub enum Series: SeriesDef {
-        Pink = "pink" => SeriesDef { name: "Розовая серия", desc: "Пастельно-розовые стены, белая отделка, бантик на крыше, фонари и стела с сердечком" },
-        Chocolate = "chocolate" => SeriesDef { name: "Шоколадная серия", desc: "Шоколадные стены с кремовой отделкой, завитушка с глазками, фонари и стела с завитком" },
-        Silver = "silver" => SeriesDef { name: "Серебряная серия", desc: "Полированный металл с блеском, светящийся шар, фонари и стела со звездой" },
-        Gold = "gold" => SeriesDef { name: "Золотая серия", desc: "Золото и блеск, сияющий шар на крыше, фонари и стела с короной" },
+        Pink = "pink" => SeriesDef { name: Key("Розовая серия"), desc: Key("Пастельно-розовые стены, белая отделка, бантик на крыше, фонари и стела с сердечком") },
+        Chocolate = "chocolate" => SeriesDef { name: Key("Шоколадная серия"), desc: Key("Шоколадные стены с кремовой отделкой, завитушка с глазками, фонари и стела с завитком") },
+        Silver = "silver" => SeriesDef { name: Key("Серебряная серия"), desc: Key("Полированный металл с блеском, светящийся шар, фонари и стела со звездой") },
+        Gold = "gold" => SeriesDef { name: Key("Золотая серия"), desc: Key("Золото и блеск, сияющий шар на крыше, фонари и стела с короной") },
     }
 }
 
 #[derive(Debug)]
 pub struct PremiumDef {
-    pub name: &'static str,
+    pub name: Key,
     pub building: Building,
     pub price: u32,
     /// Премиум-офис, к которому банк сделан в пару.
     pub pair: Option<Premium>,
-    pub desc: &'static str,
+    pub desc: Key,
 }
 
 keyed_table! {
     /// Премиум-здание: только на свой вид (бизнес-центр или банк).
     pub enum Premium: PremiumDef {
-        Poop = "poop" => PremiumDef { name: "Весёлая какашка", building: Building::Office, price: 199, pair: None, desc: "Живое мультяшное здание: моргает, следит за вами глазками, подпрыгивает с сердечками и брызгает шоколадом" },
-        Twist = "twist" => PremiumDef { name: "Твист-башня", building: Building::Office, price: 249, pair: None, desc: "Стеклянная башня, каждый этаж повёрнут; растёт с этажами" },
-        GoldSky = "goldsky" => PremiumDef { name: "Золотой небоскрёб", building: Building::Office, price: 299, pair: None, desc: "Золотые уступы с тёмной полосой и сияющим шпилем" },
-        PinkOffice = "pinkoffice" => PremiumDef { name: "Розовый офис", building: Building::Office, price: 249, pair: None, desc: "Розовый каркас со стеклянными стенами, сад на крыше и сердце" },
-        VaultBank = "vaultbank" => PremiumDef { name: "Золотое хранилище", building: Building::Bank, price: 249, pair: Some(Premium::GoldSky), desc: "Банк-храм с золотыми колоннами и куполом: штурвал крутится, дверь-сейф приоткрывается, из жёлобов сыплются монеты" },
-        CrystalBank = "crystalbank" => PremiumDef { name: "Хрустальный банк", building: Building::Bank, price: 249, pair: Some(Premium::Twist), desc: "Закрученная хрустальная башня: над крышей вращается кольцо с долларами, по поясу бегут котировки биржи" },
-        PiggyBank = "piggybank" => PremiumDef { name: "Розовая копилка", building: Building::Bank, price: 199, pair: Some(Premium::PinkOffice), desc: "Живая свинка-копилка: моргает, шевелит ушами, крутит хвостиком, ловит монеты в прорезь и подпрыгивает с сердечками" },
-        MoneyBag = "moneybag" => PremiumDef { name: "Мешок с деньгами", building: Building::Bank, price: 199, pair: Some(Premium::Poop), desc: "Мультяшный мешок с глазками: следит за вами, подмигивает, подпрыгивает, из завязки вылетают купюры" },
+        Poop = "poop" => PremiumDef { name: Key("Весёлая какашка"), building: Building::Office, price: 199, pair: None, desc: Key("Живое мультяшное здание: моргает, следит за вами глазками, подпрыгивает с сердечками и брызгает шоколадом") },
+        Twist = "twist" => PremiumDef { name: Key("Твист-башня"), building: Building::Office, price: 249, pair: None, desc: Key("Стеклянная башня, каждый этаж повёрнут; растёт с этажами") },
+        GoldSky = "goldsky" => PremiumDef { name: Key("Золотой небоскрёб"), building: Building::Office, price: 299, pair: None, desc: Key("Золотые уступы с тёмной полосой и сияющим шпилем") },
+        PinkOffice = "pinkoffice" => PremiumDef { name: Key("Розовый офис"), building: Building::Office, price: 249, pair: None, desc: Key("Розовый каркас со стеклянными стенами, сад на крыше и сердце") },
+        VaultBank = "vaultbank" => PremiumDef { name: Key("Золотое хранилище"), building: Building::Bank, price: 249, pair: Some(Premium::GoldSky), desc: Key("Банк-храм с золотыми колоннами и куполом: штурвал крутится, дверь-сейф приоткрывается, из жёлобов сыплются монеты") },
+        CrystalBank = "crystalbank" => PremiumDef { name: Key("Хрустальный банк"), building: Building::Bank, price: 249, pair: Some(Premium::Twist), desc: Key("Закрученная хрустальная башня: над крышей вращается кольцо с долларами, по поясу бегут котировки биржи") },
+        PiggyBank = "piggybank" => PremiumDef { name: Key("Розовая копилка"), building: Building::Bank, price: 199, pair: Some(Premium::PinkOffice), desc: Key("Живая свинка-копилка: моргает, шевелит ушами, крутит хвостиком, ловит монеты в прорезь и подпрыгивает с сердечками") },
+        MoneyBag = "moneybag" => PremiumDef { name: Key("Мешок с деньгами"), building: Building::Bank, price: 199, pair: Some(Premium::Poop), desc: Key("Мультяшный мешок с глазками: следит за вами, подмигивает, подпрыгивает, из завязки вылетают купюры") },
     }
 }
 
 #[derive(Debug)]
 pub struct DecorDef {
-    pub name: &'static str,
+    pub name: Key,
     pub price: u32,
-    pub desc: &'static str,
+    pub desc: Key,
 }
 
 keyed_table! {
     /// Украшение: надевается на любой вид здания.
     pub enum Decor: DecorDef {
-        DollarGold = "dollargold" => DecorDef { name: "Золотой доллар", price: 99, desc: "Крутящаяся золотая монета со знаком доллара на крыше" },
-        DollarSilver = "dollarsilver" => DecorDef { name: "Серебряный доллар", price: 69, desc: "Крутящаяся серебряная монета на крыше" },
-        DollarPink = "dollarpink" => DecorDef { name: "Розовый доллар", price: 69, desc: "Крутящаяся розовая монета на крыше" },
-        Cats = "cats" => DecorDef { name: "Розовые котики", price: 99, desc: "Три котика перед входом, один машет лапкой" },
-        Fountain = "fountain" => DecorDef { name: "Фонтан", price: 49, desc: "Мраморный фонтан с двумя чашами перед входом" },
-        Flags = "flags" => DecorDef { name: "Флаги", price: 39, desc: "Три флага на флагштоках перед входом" },
-        Neon = "neon" => DecorDef { name: "Неоновая вывеска", price: 79, desc: "Светящаяся вывеска с вашим именем перед входом" },
+        DollarGold = "dollargold" => DecorDef { name: Key("Золотой доллар"), price: 99, desc: Key("Крутящаяся золотая монета со знаком доллара на крыше") },
+        DollarSilver = "dollarsilver" => DecorDef { name: Key("Серебряный доллар"), price: 69, desc: Key("Крутящаяся серебряная монета на крыше") },
+        DollarPink = "dollarpink" => DecorDef { name: Key("Розовый доллар"), price: 69, desc: Key("Крутящаяся розовая монета на крыше") },
+        Cats = "cats" => DecorDef { name: Key("Розовые котики"), price: 99, desc: Key("Три котика перед входом, один машет лапкой") },
+        Fountain = "fountain" => DecorDef { name: Key("Фонтан"), price: 49, desc: Key("Мраморный фонтан с двумя чашами перед входом") },
+        Flags = "flags" => DecorDef { name: Key("Флаги"), price: 39, desc: Key("Три флага на флагштоках перед входом") },
+        Neon = "neon" => DecorDef { name: Key("Неоновая вывеска"), price: 79, desc: Key("Светящаяся вывеска с вашим именем перед входом") },
     }
 }
 
@@ -93,6 +94,7 @@ pub struct CosmeticId(u8);
 impl TryFrom<u8> for CosmeticId {
     type Error = &'static str;
     fn try_from(n: u8) -> Result<Self, Self::Error> {
+        // без перевода: команда с испорченным номером
         Self::from_index(usize::from(n)).ok_or("Нет такого товара")
     }
 }
@@ -128,7 +130,7 @@ pub enum CosmeticKind {
 #[derive(Debug)]
 pub struct CosmeticItem {
     pub key: String,
-    pub name: String,
+    pub name: Phrase,
     pub price: u32,
     pub kind: CosmeticKind,
 }
@@ -146,16 +148,20 @@ fn build_catalog() -> Vec<CosmeticItem> {
         let skins = Building::ALL.iter().filter_map(|&building| {
             Some(CosmeticItem {
                 key: format!("{key}.{}", building.key()),
-                name: format!("{name}: {}", building.def().name),
+                name: phrase!(
+                    "{series}: {building}##скин",
+                    series = name,
+                    building = building.def().name
+                ),
                 price: skin_price(building)?,
                 kind: CosmeticKind::Series(series, building),
             })
         });
-        add_with_set(&mut items, skins, key, format!("{name} целиком"));
+        add_with_set(&mut items, skins, key, phrase!("{name} целиком", name));
     }
     for (building, key, name) in [
-        (Office, "premium", "Все премиум-здания"),
-        (Bank, "premiumbank", "Все премиум-банки"),
+        (Office, "premium", Key("Все премиум-здания")),
+        (Bank, "premiumbank", Key("Все премиум-банки")),
     ] {
         let own = Premium::ALL.iter().filter(|p| p.def().building == building);
         let premium = own.map(|&p| CosmeticItem {
@@ -172,7 +178,7 @@ fn build_catalog() -> Vec<CosmeticItem> {
         price: d.def().price,
         kind: CosmeticKind::Decor(d),
     });
-    add_with_set(&mut items, decor, "decor", "Все украшения".into());
+    add_with_set(&mut items, decor, "decor", phrase!("Все украшения"));
     items
 }
 
@@ -180,7 +186,7 @@ fn add_with_set(
     items: &mut Vec<CosmeticItem>,
     contents: impl Iterator<Item = CosmeticItem>,
     key: &str,
-    name: String,
+    name: Phrase,
 ) {
     let first = items.len();
     items.extend(contents);
@@ -216,14 +222,14 @@ impl Skin {
         series.chain(premium).filter(move |s| s.fits(building))
     }
 
-    pub fn name(self) -> &'static str {
+    pub fn name(self) -> Key {
         match self {
             Self::Series(series) => series.def().name,
             Self::Premium(premium) => premium.def().name,
         }
     }
 
-    pub fn desc(self) -> &'static str {
+    pub fn desc(self) -> Key {
         match self {
             Self::Series(series) => series.def().desc,
             Self::Premium(premium) => premium.def().desc,

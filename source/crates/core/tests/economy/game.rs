@@ -1,5 +1,6 @@
 //! Экономические проверки исходной игры (`Tests.lua`).
 
+use di_core::Phrase;
 use di_core::company::{Lot, OwnedBuilding};
 use di_core::country::{DepositId, Haulier, HaulierId, SEED};
 use di_core::economy::{Cities, MAX_REGION, News, Scope, World, drift, firm_by_key};
@@ -359,7 +360,13 @@ fn research_moves_through_stages() {
     assert!(stage >= 1);
     assert_eq!(world.news.firsts.get(Line::Farming), stage);
     let title = Line::Farming.stage_name(1);
-    assert!(world.news.world.iter().any(|n| n.text.contains(title)));
+    assert!(
+        world
+            .news
+            .world
+            .iter()
+            .any(|n| n.text.ru().contains(title.ru()))
+    );
 }
 
 #[test]
@@ -525,17 +532,29 @@ fn births_keep_the_city_young() {
 fn news_keeps_only_the_latest() {
     let mut news = News::default();
     for day in 0..MAX_REGION as u32 + 2 {
-        news.add(Scope::Region, day, None, format!("новость {day}"));
+        news.add(
+            Scope::Region,
+            day,
+            None,
+            Phrase::raw(format!("новость {day}")),
+        );
     }
     assert_eq!(news.region.len(), MAX_REGION);
     assert_eq!(news.region[0].day, 2);
     assert_eq!(news.region.last().unwrap().day, MAX_REGION as u32 + 1);
 
     // первый в стране — мировая новость, второй — региональная
-    news.technology(5, "А", Line::Farming, 1);
-    news.technology(6, "Б", Line::Farming, 1);
+    news.technology(5, &Phrase::raw("А"), Line::Farming, 1);
+    news.technology(6, &Phrase::raw("Б"), Line::Farming, 1);
     assert_eq!(news.world.len(), 1);
-    assert!(news.region.last().unwrap().text.starts_with("«Б» освоил"));
+    assert!(
+        news.region
+            .last()
+            .unwrap()
+            .text
+            .ru()
+            .starts_with("«Б» освоил")
+    );
 }
 
 #[test]

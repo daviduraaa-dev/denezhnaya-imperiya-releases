@@ -114,7 +114,7 @@ fn run(
 ) {
     for reply in replies.read() {
         match &reply.0 {
-            Ok(text) if text != "На месте" => report(&format!("ответ: {text}")),
+            Ok(text) if text.ru() != "На месте" => report(&format!("ответ: {text}")),
             Err(text) => report(&format!("отказ: {text}")),
             Ok(_) => {}
         }

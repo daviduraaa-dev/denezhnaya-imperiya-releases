@@ -11,11 +11,12 @@ use di_core::{
         BOND_TERMS, CONTROL, DEFAULT_PENALTY, MARGIN_SPREAD, OPTION_DAYS, OPTION_STRIKES,
         OptionKind, SHARES, Side, Stock, ofz_rate, px, volatility,
     },
-    format::{date, money},
 };
+use di_lang::{Key, Num, Phrase, num, pieces, tr};
 
 use super::{Action, Contents, Item, Line, accounts, bank};
 use crate::lines::{Field, Tone};
+use crate::lines::{date, money};
 use crate::quotes::{self, Look, Quotes, ZOOMS};
 use crate::stickers::Sticker;
 
@@ -151,9 +152,9 @@ impl State {
     }
 
     /// Значение поля. Пределы сделки проверяет `core`, здесь — только смысл числа.
-    pub fn enter(&mut self, field: Field, value: f64) -> Result<(), String> {
+    pub fn enter(&mut self, field: Field, value: f64) -> Result<(), Phrase> {
         if value <= 0.0 {
-            return Err("Введите число больше нуля".into());
+            return Err(Key("Введите число больше нуля").into());
         }
         // лишнее отсекает приведение: миллиард акций останется отказом экономики
         let whole = value.floor() as u32;
@@ -231,19 +232,24 @@ fn value(game: &Game) -> f64 {
     (worth / f64::from(SHARES) * 100.0).floor() / 100.0
 }
 
+/// Целые проценты.
+pub(super) fn percent0(x: f64) -> String {
+    di_lang::percent(x, 0).to_string()
+}
+
 pub(super) fn percent(x: f64) -> String {
-    format!("{:.1}%", x * 100.0)
+    di_lang::percent(x, 1).to_string()
 }
 
 /// Число с пробелами: `10 000`.
-fn count(n: u32) -> String {
-    money(f64::from(n)).trim_start_matches('$').into()
+fn count(n: u32) -> Num {
+    pieces(f64::from(n))
 }
 
 pub fn stock_name(game: &Game, stock: Stock) -> String {
     match stock {
         Stock::Npc(npc) => npc.def().name.into(),
-        Stock::Public(id) => game.world.companies[id.index()].name.clone(),
+        Stock::Public(id) => game.world.companies[id.index()].name.clone().to_string(),
     }
 }
 
@@ -260,34 +266,43 @@ fn deal(label: impl Into<String>, trade: Trade, tone: Tone) -> Item {
     item(label, Deed::Trade(trade), tone)
 }
 
-pub(super) fn field(label: &str, field: Field, value: String, presets: &[(&str, f64)]) -> Line {
+pub(super) fn field(
+    label: impl Into<String>,
+    field: Field,
+    value: impl Into<String>,
+    presets: &[(impl Clone + Into<String>, f64)],
+) -> Line {
     let presets = presets
         .iter()
-        .map(|&(name, v)| item(name, Deed::Set(field, v), Tone::Plain));
+        .map(|(name, v)| item(name.clone(), Deed::Set(field, *v), Tone::Plain));
     Line::Field {
         label: label.into(),
         field,
-        value,
+        value: value.into(),
         presets: presets.collect(),
     }
 }
 
 fn amount(state: &State) -> Line {
-    let presets = [("$10 тыс.", 1e4), ("$100 тыс.", 1e5), ("$1 млн", 1e6)];
-    field("Сумма:", Field::Amount, money(state.amount), &presets)
+    let presets = [
+        (Key("$10 тыс."), 1e4),
+        (Key("$100 тыс."), 1e5),
+        (Key("$1 млн"), 1e6),
+    ];
+    field(tr!("Сумма:"), Field::Amount, money(state.amount), &presets)
 }
 
 pub fn contents(country: &Country, game: &Game, state: &State) -> Contents {
-    let tab = |tab, name: &str| item(name, Deed::Tab(tab), Tone::chosen(state.tab == tab));
+    let tab = |tab, name: String| item(name, Deed::Tab(tab), Tone::chosen(state.tab == tab));
     let mut tabs = vec![
-        tab(Tab::Banks, "Банки"),
-        tab(Tab::Accounts, "Мои счета"),
-        tab(Tab::Market, "Биржа"),
-        tab(Tab::Portfolio, "Портфель"),
-        tab(Tab::Company, "Компания"),
+        tab(Tab::Banks, tr!("Банки")),
+        tab(Tab::Accounts, tr!("Мои счета")),
+        tab(Tab::Market, tr!("Биржа")),
+        tab(Tab::Portfolio, tr!("Портфель")),
+        tab(Tab::Company, tr!("Компания")),
     ];
     if state.tab == Tab::Own || !accounts::own_banks(game).is_empty() {
-        tabs.insert(2, tab(Tab::Own, "Мой банк"));
+        tabs.insert(2, tab(Tab::Own, tr!("Мой банк")));
     }
     let (mut left, right) = match state.tab {
         Tab::Banks => bank::contents(country, game, &state.bank),
@@ -309,26 +324,28 @@ fn market(game: &Game, state: &State) -> Vec<Line> {
     let mut stocks: Vec<Stock> = listings.keys().copied().collect();
     // компании игроков сверху
     stocks.sort_by_key(|&s| (matches!(s, Stock::Npc(_)), stock_name(game, s)));
-    let mut out = vec![Line::Note(
-        "Бумага · цена последней сделки · изменение за месяц · оценка капитала".into(),
-    )];
+    let mut out = vec![Line::Note(tr!(
+        "Бумага · цена последней сделки · изменение за месяц · оценка капитала"
+    ))];
     for stock in stocks {
         let l = &listings[&stock];
         let tag = match stock {
-            Stock::Npc(_) => "",
-            Stock::Public(id) if id == game.player => " (ваша)",
-            Stock::Public(_) if !l.ipo => " (без IPO)",
-            Stock::Public(_) => "",
+            Stock::Npc(_) => String::new(),
+            Stock::Public(id) if id == game.player => tr!(" (ваша)"),
+            Stock::Public(_) if !l.ipo => tr!(" (без IPO)"),
+            Stock::Public(_) => String::new(),
         };
         let cells = vec![
-            stock_name(game, stock) + tag,
-            px(l.price),
+            stock_name(game, stock) + &tag,
+            px(l.price).to_string(),
             // «+ 0.0» убирает минус у нуля
-            format!(
-                "{:+.1}%",
-                (change(&l.history, l.price) * 1000.0).round() / 10.0 + 0.0
-            ),
-            px(l.value),
+            di_lang::percent(
+                (change(&l.history, l.price) * 1000.0).round() / 1000.0 + 0.0,
+                1,
+            )
+            .plus()
+            .to_string(),
+            px(l.value).to_string(),
         ];
         out.push(Line::Record(
             Sticker::stock(stock),
@@ -341,14 +358,18 @@ fn market(game: &Game, state: &State) -> Vec<Line> {
     let key = game.company().credit.key;
     out.push(titled(
         Sticker::Bond,
-        Line::Heading("ОФЗ — облигации государства".into()),
+        Line::Heading(tr!("ОФЗ — облигации государства")),
     ));
-    out.push(Line::Note(
-        "Купон раз в месяц, в конце срока — номинал. Продать досрочно — 99% номинала.".into(),
-    ));
+    out.push(Line::Note(tr!(
+        "Купон раз в месяц, в конце срока — номинал. Продать досрочно — 99% номинала."
+    )));
     out.push(amount(state));
     let ofz = BOND_TERMS.map(|months| {
-        let label = format!("Купить: {months} мес. · {}", percent(ofz_rate(key, months)));
+        let label = tr!(
+            "Купить: {months} мес. · {rate}",
+            months,
+            rate = percent(ofz_rate(key, months))
+        );
         deal(label, Trade::BuyOfz(months), Tone::Template)
     });
     out.push(Line::Row(ofz.into()));
@@ -390,9 +411,11 @@ fn paper(game: &Game, state: &State) -> Vec<Line> {
         .and_then(|s| Some((s, game.world.exchange.listings.get(&s)?)));
     let Some((stock, l)) = found else {
         return vec![
-            titled(Sticker::Chart, Line::Title("Бумага".into())),
-            Line::Note("Выберите компанию в списке слева.".into()),
-            Line::Note("Цена — последняя сделка; без сделок она тянется к оценке капитала. NPC-корпорации торгуются всегда: биржа продаёт их на 1% дороже оценки и покупает на 1% дешевле.".into()),
+            titled(Sticker::Chart, Line::Title(tr!("Бумага"))),
+            Line::Note(tr!("Выберите компанию в списке слева.")),
+            Line::Note(tr!(
+                "Цена — последняя сделка; без сделок она тянется к оценке капитала. NPC-корпорации торгуются всегда: биржа продаёт их на 1% дороже оценки и покупает на 1% дешевле."
+            )),
         ];
     };
     let issuer = match stock {
@@ -407,9 +430,9 @@ fn paper(game: &Game, state: &State) -> Vec<Line> {
     )];
     let candles = quotes::candles(l, game.world.cities.day, state.zoom);
     if candles.len() < 2 {
-        out.push(Line::Note(
-            "График появится через пару игровых дней торгов.".into(),
-        ));
+        out.push(Line::Note(tr!(
+            "График появится через пару игровых дней торгов."
+        )));
     } else {
         out.push(Line::Quotes(Quotes {
             candles,
@@ -425,52 +448,59 @@ fn paper(game: &Game, state: &State) -> Vec<Line> {
     views.push(item("+", Deed::Zoom(true), Tone::Template));
     out.push(Line::Row(views));
     out.push(Line::Note(match step {
-        1 => format!("Видно {span} дней, столбец — день. «−» отдаляет, «+» приближает."),
-        _ => format!("Видно {span} дней, столбец — {step} дн. «−» отдаляет, «+» приближает."),
+        1 => tr!(
+            "Видно {span} дней, столбец — день. «−» отдаляет, «+» приближает.",
+            span
+        ),
+        _ => tr!(
+            "Видно {span} дней, столбец — {step} дн. «−» отдаляет, «+» приближает.",
+            span,
+            step
+        ),
     }));
-    out.push(Line::Text(format!(
-        "Цена {} · оценка {} · волатильность {} · капитализация {}",
-        px(l.price),
-        px(l.value),
-        percent(sigma),
-        money(l.price * f64::from(SHARES))
+    out.push(Line::Text(tr!(
+        "Цена {price} · оценка {value} · волатильность {volatility} · капитализация {total}",
+        price = px(l.price),
+        value = px(l.value),
+        volatility = percent(sigma),
+        total = money(l.price * f64::from(SHARES))
     )));
     if let Some(id) = issuer {
         let share = game.world.companies[id.index()].portfolio.dividend;
         if share > 0.0 {
-            out.push(Line::Note(format!(
-                "Дивиденды {:.0}% прибыли",
-                share * 100.0
+            out.push(Line::Note(tr!(
+                "Дивиденды {share}% прибыли",
+                share = num(share * 100.0, 0)
             )));
         }
     }
-    out.push(Line::Good(format!(
-        "Покупают: {}",
-        book(game, stock, Side::Buy)
+    out.push(Line::Good(tr!(
+        "Покупают: {orders}",
+        orders = book(game, stock, Side::Buy)
     )));
-    out.push(Line::Bad(format!(
-        "Продают: {}",
-        book(game, stock, Side::Sell)
+    out.push(Line::Bad(tr!(
+        "Продают: {orders}",
+        orders = book(game, stock, Side::Sell)
     )));
     if issuer.is_none() {
-        out.push(Line::Note(format!(
-            "Биржа: продаёт по {}, покупает по {}",
-            px(l.value * (1.0 + SPREAD)),
-            px(l.value * (1.0 - SPREAD))
+        out.push(Line::Note(tr!(
+            "Биржа: продаёт по {ask}, покупает по {bid}",
+            ask = px(l.value * (1.0 + SPREAD)),
+            bid = px(l.value * (1.0 - SPREAD))
         )));
     }
     let held = game.company().portfolio.available(stock);
     out.push(field(
-        "Акций:",
+        tr!("Акций:"),
         Field::Shares,
         count(state.count),
-        &[("100", 100.0), ("1 000", 1e3), ("10 000", 1e4)],
+        &[100, 1_000, 10_000].map(|n| (count(n).to_string(), n.into())),
     ));
     let price = state.price.unwrap_or(cents(l.price));
     let mut prices = field(
-        "Цена, $:",
+        tr!("Цена, $:"),
         Field::Price,
-        format!("{price:.2}"),
+        num(price, 2).to_string(),
         &[
             ("−5%", cents(l.price * 0.95)),
             ("+5%", cents(l.price * 1.05)),
@@ -478,67 +508,71 @@ fn paper(game: &Game, state: &State) -> Vec<Line> {
     );
     if let Line::Field { presets, .. } = &mut prices {
         let tone = Tone::chosen(state.price.is_none());
-        presets.insert(1, item("рынок", Deed::MarketPrice, tone));
+        presets.insert(1, item(tr!("рынок"), Deed::MarketPrice, tone));
     }
     out.push(prices);
     let n = count(state.count);
     out.push(Line::Row(vec![
         deal(
-            format!("Купить {n} · {}", money(f64::from(state.count) * price)),
+            tr!(
+                "Купить {count} · {sum}",
+                count = n,
+                sum = money(f64::from(state.count) * price)
+            ),
             Trade::Buy,
             Tone::Go,
         ),
-        deal(format!("Продать {n}"), Trade::Sell, Tone::Danger),
-        deal("С плечом ×2", Trade::Margin, Tone::Plain),
+        deal(tr!("Продать {count}", count = n), Trade::Sell, Tone::Danger),
+        deal(tr!("С плечом ×2"), Trade::Margin, Tone::Plain),
     ]));
-    out.push(Line::Note(format!("У вас свободно {} акций. Заявка, которая не исполнилась сразу, ждёт в книге. С плечом — только то, что исполнится сразу; собственных средств меньше 30% — маржин-колл.", count(held))));
+    out.push(Line::Note(tr!("У вас свободно {count} акций. Заявка, которая не исполнилась сразу, ждёт в книге. С плечом — только то, что исполнится сразу; собственных средств меньше 30% — маржин-колл.", count = count(held))));
     if own {
-        out.push(Line::Text("Это ваша компания: покупка — выкуп своих акций с рынка; продажа — не больше 49% всего.".into()));
+        out.push(Line::Text(tr!(
+            "Это ваша компания: покупка — выкуп своих акций с рынка; продажа — не больше 49% всего."
+        )));
     }
 
     out.push(titled(
         Sticker::Coin,
-        Line::Heading("Опционы (биржа — маркетмейкер)".into()),
+        Line::Heading(tr!("Опционы (биржа — маркетмейкер)")),
     ));
-    let strikes = ["Страйк −10%", "По рынку", "Страйк +10%"];
-    let strikes = strikes.iter().enumerate();
+    let strikes = [tr!("Страйк −10%"), tr!("По рынку"), tr!("Страйк +10%")];
+    let strikes = strikes.into_iter().enumerate();
     out.push(Line::Row(
         strikes
-            .map(|(i, &t)| item(t, Deed::Strike(i), Tone::chosen(state.strike == i)))
+            .map(|(i, t)| item(t, Deed::Strike(i), Tone::chosen(state.strike == i)))
             .collect(),
     ));
     let strike = cents(l.price * OPTION_STRIKES[state.strike]);
     for days in OPTION_DAYS {
-        let offers = [(OptionKind::Call, "Колл"), (OptionKind::Put, "Пут")];
+        let offers = [
+            (OptionKind::Call, tr!("Колл")),
+            (OptionKind::Put, tr!("Пут")),
+        ];
         let offers = offers.map(|(kind, title)| {
             let one = kind.premium(l.price, strike, f64::from(days) / 360.0, sigma);
-            let label = format!(
-                "{title} {days} дн. · {}",
-                money(one * f64::from(state.count))
+            let label = tr!(
+                "{option} {days} дн. · {price}",
+                option = title,
+                days,
+                price = money(one * f64::from(state.count))
             );
             deal(label, Trade::Option(kind, days), Tone::Template)
         });
         out.push(Line::Row(offers.into()));
     }
-    out.push(Line::Note(format!("На {n} акций, страйк {}. Колл платит рост выше страйка, пут — падение ниже; расчёт деньгами в день исполнения.", px(strike))));
+    out.push(Line::Note(tr!("На {count} акций, страйк {strike}. Колл платит рост выше страйка, пут — падение ниже; расчёт деньгами в день исполнения.", count = n, strike = px(strike))));
 
     let Some(id) = issuer else { return out };
     if let Some(bond) = game.world.companies[id.index()].portfolio.issue {
         out.push(titled(
             Sticker::Bond,
-            Line::Heading("Облигации компании".into()),
+            Line::Heading(tr!("Облигации компании")),
         ));
-        out.push(Line::Text(format!(
-            "Купон {} годовых, срок {} мес. (осталось {}), продано {} из {}. Не заплатит — дефолт.",
-            percent(bond.coupon),
-            bond.months,
-            bond.left,
-            money(game.world.bonds_sold(id)),
-            money(bond.amount)
-        )));
+        out.push(Line::Text(tr!("Купон {coupon} годовых, срок {months} мес. (осталось {left}), продано {sold} из {amount}. Не заплатит — дефолт.", coupon = percent(bond.coupon), months = bond.months, left = bond.left, sold = money(game.world.bonds_sold(id)), amount = money(bond.amount))));
         if !own {
             out.push(amount(state));
-            let label = format!("Купить облигации на {}", money(state.amount));
+            let label = tr!("Купить облигации на {sum}", sum = money(state.amount));
             out.push(Line::Row(vec![deal(
                 label,
                 Trade::BuyBond(id),
@@ -549,19 +583,23 @@ fn paper(game: &Game, state: &State) -> Vec<Line> {
     if !own {
         out.push(titled(
             Sticker::Money,
-            Line::Heading("Вложиться в компанию".into()),
+            Line::Heading(tr!("Вложиться в компанию")),
         ));
-        out.push(Line::Note(
-            "Владелец решит сам. Деньги резервируются до ответа; отказ — вернутся.".into(),
-        ));
+        out.push(Line::Note(tr!(
+            "Владелец решит сам. Деньги резервируются до ответа; отказ — вернутся."
+        )));
         out.push(amount(state));
         out.push(field(
-            "Доля, %:",
+            tr!("Доля, %:"),
             Field::Stake,
             format!("{}", state.stake),
             &[("1%", 1.0), ("5%", 5.0), ("10%", 10.0), ("25%", 25.0)],
         ));
-        let label = format!("Предложить {} за {}%", money(state.amount), state.stake);
+        let label = tr!(
+            "Предложить {sum} за {share}%",
+            sum = money(state.amount),
+            share = state.stake
+        );
         out.push(Line::Row(vec![deal(label, Trade::Offer(id), Tone::Go)]));
     }
     out
@@ -571,16 +609,16 @@ fn portfolio(game: &Game, state: &State) -> (Vec<Line>, Vec<Line>) {
     let p = &game.company().portfolio;
     let me = Stock::Public(game.player);
     let worth = game.world.holdings(game.player);
-    let mut left = vec![titled(Sticker::Briefcase, Line::Heading("Акции".into()))];
-    let mut total = format!(
-        "Стоимость акций {} · маржинальный долг {}",
-        money(worth),
-        money(p.margin)
+    let mut left = vec![titled(Sticker::Briefcase, Line::Heading(tr!("Акции")))];
+    let mut total = tr!(
+        "Стоимость акций {worth} · маржинальный долг {debt}",
+        worth = money(worth),
+        debt = money(p.margin)
     );
     let equity = (worth - p.margin) / worth;
     let in_debt = p.margin > 0.0 && worth > 0.0;
     if in_debt {
-        total += &format!(" · собственные средства {}", percent(equity));
+        total += &tr!(" · собственные средства {share}", share = percent(equity));
     }
     left.push(if in_debt && equity < 0.4 {
         Line::Bad(total)
@@ -590,17 +628,17 @@ fn portfolio(game: &Game, state: &State) -> (Vec<Line>, Vec<Line>) {
     let shares = p.shares.iter().filter(|(s, _)| **s != me);
     for (&stock, &n) in shares {
         let price = last_price(game, stock);
-        let text = format!(
-            "{}\n{} акций · {} · {}",
-            stock_name(game, stock),
-            count(n),
-            px(price),
-            money(price * f64::from(n))
+        let text = tr!(
+            "{stock}\n{count} акций · {price} · {total}",
+            stock = stock_name(game, stock),
+            count = count(n),
+            price = px(price),
+            total = money(price * f64::from(n))
         );
-        let mut buttons = vec![item("Открыть", Deed::Select(stock), Tone::Plain)];
+        let mut buttons = vec![item(tr!("Открыть"), Deed::Select(stock), Tone::Plain)];
         if p.available(stock) > 0 {
             buttons.push(deal(
-                "Продать по рынку",
+                tr!("Продать по рынку"),
                 Trade::SellAll(stock),
                 Tone::Danger,
             ));
@@ -608,54 +646,54 @@ fn portfolio(game: &Game, state: &State) -> (Vec<Line>, Vec<Line>) {
         left.push(Line::Entry(text, buttons));
     }
     if !p.shares.keys().any(|&s| s != me) {
-        left.push(Line::Note(
-            "Акций нет. Купите их на вкладке «Биржа».".into(),
-        ));
+        left.push(Line::Note(tr!("Акций нет. Купите их на вкладке «Биржа».")));
     }
     if p.margin > 0.0 {
         left.push(amount(state));
-        let label = format!("Погасить долг на {}", money(state.amount));
+        let label = tr!("Погасить долг на {sum}", sum = money(state.amount));
         left.push(Line::Row(vec![deal(label, Trade::RepayMargin, Tone::Go)]));
-        left.push(Line::Note(format!("Долг растёт под ключевую ставку + {:.0}%. Собственных средств меньше 30% — биржа продаст акции на 5% дешевле рынка.", MARGIN_SPREAD * 100.0)));
+        left.push(Line::Note(tr!("Долг растёт под ключевую ставку + {extra}%. Собственных средств меньше 30% — биржа продаст акции на 5% дешевле рынка.", extra = num(MARGIN_SPREAD * 100.0, 0))));
     }
     left.push(titled(
         Sticker::Chart,
-        Line::Heading("Заявки в книгах".into()),
+        Line::Heading(tr!("Заявки в книгах")),
     ));
     for o in &p.orders {
         let verb = match o.side {
-            Side::Buy => "Покупка",
-            Side::Sell => "Продажа",
+            Side::Buy => tr!("Покупка"),
+            Side::Sell => tr!("Продажа"),
         };
         left.push(Line::Entry(
-            format!(
-                "{verb} {} акций: {}, по {}",
-                count(o.count),
-                stock_name(game, o.stock),
-                px(o.price)
+            tr!(
+                "{side} {count} акций: {stock}, по {price}",
+                side = verb,
+                count = count(o.count),
+                stock = stock_name(game, o.stock),
+                price = px(o.price)
             ),
-            vec![deal("Снять", Trade::Cancel(o.id), Tone::Plain)],
+            vec![deal(tr!("Снять##заявку"), Trade::Cancel(o.id), Tone::Plain)],
         ));
     }
     if p.orders.is_empty() {
-        left.push(Line::Note("Заявок нет.".into()));
+        left.push(Line::Note(tr!("Заявок нет.")));
     }
 
-    let mut right = vec![titled(Sticker::Coin, Line::Heading("Опционы".into()))];
+    let mut right = vec![titled(Sticker::Coin, Line::Heading(tr!("Опционы")))];
     for o in &p.options {
         let now = o.kind.payoff(last_price(game, o.stock), o.strike) * f64::from(o.count);
         let kind = match o.kind {
-            OptionKind::Call => "Колл",
-            OptionKind::Put => "Пут",
+            OptionKind::Call => tr!("Колл"),
+            OptionKind::Put => tr!("Пут"),
         };
-        let text = format!(
-            "{kind} · {} · {} акций · страйк {} · до {} · премия {} · сейчас стоит {}",
-            stock_name(game, o.stock),
-            count(o.count),
-            px(o.strike),
-            date(o.expires),
-            money(o.premium),
-            money(now)
+        let text = tr!(
+            "{option} · {stock} · {count} акций · страйк {strike} · до {day} · премия {premium} · сейчас стоит {value}",
+            option = kind,
+            stock = stock_name(game, o.stock),
+            count = count(o.count),
+            strike = px(o.strike),
+            day = date(o.expires),
+            premium = money(o.premium),
+            value = money(now)
         );
         right.push(if now > o.premium {
             Line::Good(text)
@@ -664,48 +702,52 @@ fn portfolio(game: &Game, state: &State) -> (Vec<Line>, Vec<Line>) {
         });
     }
     if p.options.is_empty() {
-        right.push(Line::Note("Опционов нет.".into()));
+        right.push(Line::Note(tr!("Опционов нет.")));
     }
-    right.push(titled(Sticker::Bond, Line::Heading("Облигации".into())));
+    right.push(titled(Sticker::Bond, Line::Heading(tr!("Облигации"))));
     for b in &p.ofz {
         right.push(Line::Entry(
-            format!(
-                "ОФЗ · {} · купон {} · осталось {} мес.",
-                money(b.amount),
-                percent(b.coupon),
-                b.left
+            tr!(
+                "ОФЗ · {sum} · купон {coupon} · осталось {months} мес.",
+                sum = money(b.amount),
+                coupon = percent(b.coupon),
+                months = b.left
             ),
-            vec![deal("Продать (99%)", Trade::SellOfz(b.id), Tone::Danger)],
+            vec![deal(
+                tr!("Продать (99%)"),
+                Trade::SellOfz(b.id),
+                Tone::Danger,
+            )],
         ));
     }
     for (&id, &sum) in &p.bonds {
         let issuer = &game.world.companies[id.index()];
         let coupon = issuer.portfolio.issue.map_or(0.0, |b| b.coupon);
-        right.push(Line::Text(format!(
-            "{} · {} · купон {}",
-            issuer.name,
-            money(sum),
-            percent(coupon)
+        right.push(Line::Text(tr!(
+            "{company} · {sum} · купон {coupon}",
+            company = &issuer.name,
+            sum = money(sum),
+            coupon = percent(coupon)
         )));
     }
     if p.ofz.is_empty() && p.bonds.is_empty() {
-        right.push(Line::Note("Облигаций нет.".into()));
+        right.push(Line::Note(tr!("Облигаций нет.")));
     }
     if !p.offers.is_empty() {
         right.push(titled(
             Sticker::Money,
-            Line::Heading("Ваши заявки на вложение".into()),
+            Line::Heading(tr!("Ваши заявки на вложение")),
         ));
     }
     for o in &p.offers {
         right.push(Line::Entry(
-            format!(
-                "{} за {} · {} — ждёт ответа владельца",
-                money(o.amount),
-                percent(f64::from(o.count) / f64::from(SHARES)),
-                stock_name(game, Stock::Public(o.issuer))
+            tr!(
+                "{sum} за {share} · {company} — ждёт ответа владельца",
+                sum = money(o.amount),
+                share = percent(f64::from(o.count) / f64::from(SHARES)),
+                company = stock_name(game, Stock::Public(o.issuer))
             ),
-            vec![deal("Отозвать", Trade::CancelOffer(o.id), Tone::Plain)],
+            vec![deal(tr!("Отозвать"), Trade::CancelOffer(o.id), Tone::Plain)],
         ));
     }
     (left, right)
@@ -722,59 +764,59 @@ fn company(game: &Game, state: &State) -> (Vec<Line>, Vec<Line>) {
             Sticker::Office,
             Line::Heading(format!("{} · {}", c.name, def.name)),
         ),
-        Line::Good(format!("Капитал: {}", money(worth))),
+        Line::Good(tr!("Капитал: {sum}", sum = money(worth))),
     ];
-    if !def.perks.is_empty() {
-        left.push(Line::Text(format!("Сейчас: {}", def.perks)));
+    if !def.perks.ru().is_empty() {
+        left.push(Line::Text(tr!("Сейчас: {perks}", perks = def.perks)));
     }
     if let Some(next) = c.stage.next() {
         let next = next.def();
-        left.push(Line::Note(format!(
-            "Следующая стадия — {}: нужен капитал {}. Даёт: {}.",
-            next.name,
-            money(next.need),
-            next.perks
+        left.push(Line::Note(tr!(
+            "Следующая стадия — {stage}: нужен капитал {need}. Даёт: {perks}.",
+            stage = next.name,
+            need = money(next.need),
+            perks = next.perks
         )));
         let tone = if worth >= next.need {
             Tone::Go
         } else {
             Tone::Plain
         };
-        let label = format!("Стать {}", next.name);
+        let label = tr!("Стать {stage}", stage = next.name);
         left.push(Line::Row(vec![deal(label, Trade::UpgradeStage, tone)]));
     }
     if c.stage != CompanyStage::Public {
-        let note = "Свои акции, дивиденды и облигации появляются у АО.";
+        let note = tr!("Свои акции, дивиденды и облигации появляются у АО.");
         return (
             left,
             vec![
-                titled(Sticker::Chart, Line::Heading("Акции компании".into())),
-                Line::Note(note.into()),
+                titled(Sticker::Chart, Line::Heading(tr!("Акции компании"))),
+                Line::Note(note),
             ],
         );
     }
     let me = Stock::Public(game.player);
     let own = c.portfolio.held(me);
     let part = |n: u32| percent(f64::from(n) / f64::from(SHARES));
-    left.push(titled(Sticker::Chart, Line::Heading("Акции АО".into())));
-    left.push(Line::Text(format!(
-        "У вас {} акций из {} ({}) · оценка {} за акцию · цена на бирже {}",
-        count(own),
-        count(SHARES),
-        part(own),
-        px(value(game)),
-        px(last_price(game, me))
+    left.push(titled(Sticker::Chart, Line::Heading(tr!("Акции АО"))));
+    left.push(Line::Text(tr!(
+        "У вас {count} акций из {total} ({share}) · оценка {value} за акцию · цена на бирже {price}",
+        count = count(own),
+        total = count(SHARES),
+        share = part(own),
+        value = px(value(game)),
+        price = px(last_price(game, me))
     )));
     let free = c.portfolio.available(me).saturating_sub(CONTROL);
     if free > 0 {
-        left.push(Line::Note(format!("IPO и допродажа: выставить можно ещё {} акций — контроль (51%) остаётся у вас. Цена — от половины оценки до оценки.", count(free))));
+        left.push(Line::Note(tr!("IPO и допродажа: выставить можно ещё {count} акций — контроль (51%) остаётся у вас. Цена — от половины оценки до оценки.", count = count(free))));
         let presets = [
-            ("10%", f64::from(free.min(100_000))),
-            ("25%", f64::from(free.min(250_000))),
-            ("Всё", f64::from(free)),
+            ("10%".into(), f64::from(free.min(100_000))),
+            ("25%".into(), f64::from(free.min(250_000))),
+            (tr!("Всё"), f64::from(free)),
         ];
         left.push(field(
-            "Акций:",
+            tr!("Акций:"),
             Field::IpoCount,
             count(state.ipo_count),
             &presets,
@@ -782,102 +824,106 @@ fn company(game: &Game, state: &State) -> (Vec<Line>, Vec<Line>) {
         let v = value(game);
         let price = state.ipo_price.unwrap_or(v);
         left.push(field(
-            "Цена, $:",
+            tr!("Цена, $:"),
             Field::IpoPrice,
-            format!("{price:.2}"),
+            num(price, 2).to_string(),
             &[
-                ("50%", cents(v * 0.5)),
-                ("75%", cents(v * 0.75)),
-                ("оценка", v),
+                ("50%".into(), cents(v * 0.5)),
+                ("75%".into(), cents(v * 0.75)),
+                (tr!("оценка"), v),
             ],
         ));
-        let label = format!("Выставить {} по {}", count(state.ipo_count), px(price));
+        let label = tr!(
+            "Выставить {count} по {price}",
+            count = count(state.ipo_count),
+            price = px(price)
+        );
         left.push(Line::Row(vec![deal(label, Trade::Ipo, Tone::Go)]));
     } else {
-        left.push(Line::Note(
-            "Выставлено максимально (49%). Выкупить свои акции — на вкладке «Биржа».".into(),
-        ));
+        left.push(Line::Note(tr!(
+            "Выставлено максимально (49%). Выкупить свои акции — на вкладке «Биржа»."
+        )));
     }
-    left.push(titled(
-        Sticker::Briefcase,
-        Line::Heading("Акционеры".into()),
-    ));
+    left.push(titled(Sticker::Briefcase, Line::Heading(tr!("Акционеры"))));
     let market = world.exchange.listings.get(&me).map_or(0, |l| l.inventory);
     let holders: Vec<_> = world
         .companies
         .iter()
         .enumerate()
         .filter(|&(i, _)| i != game.player.index())
-        .map(|(_, c)| (c.name.as_str(), c.portfolio.held(me)))
-        .chain(std::iter::once(("Биржа (маркетмейкер)", market)))
+        .map(|(_, c)| (c.name.to_string(), c.portfolio.held(me)))
+        .chain(std::iter::once((tr!("Биржа (маркетмейкер)"), market)))
         .filter(|&(_, n)| n > 0)
         .collect();
     if holders.is_empty() {
-        left.push(Line::Note("Кроме вас — никого.".into()));
+        left.push(Line::Note(tr!("Кроме вас — никого.")));
     }
     for (name, n) in holders {
-        left.push(Line::Text(format!(
-            "{name} — {} акций ({})",
-            count(n),
-            part(n)
+        left.push(Line::Text(tr!(
+            "{name} — {count} акций ({share})",
+            name,
+            count = count(n),
+            share = part(n)
         )));
     }
 
     let mut right = vec![
-        Line::Heading(format!(
-            "Дивиденды: {:.0}% месячной прибыли",
-            c.portfolio.dividend * 100.0
+        Line::Heading(tr!(
+            "Дивиденды: {share}% месячной прибыли",
+            share = num(c.portfolio.dividend * 100.0, 0)
         )),
-        Line::Note(
+        Line::Note(tr!(
             "Раз в месяц доля прибыли уходит держателям акций по их доле; ваша часть остаётся у вас."
-                .into(),
-        ),
+        )),
         Line::Row(
             [0.0, 0.1, 0.25, 0.5]
                 .map(|share| {
                     let chosen = (c.portfolio.dividend - share).abs() < 0.001;
-                    let label = format!("{:.0}%", share * 100.0);
+                    let label = percent0(share);
                     deal(label, Trade::Dividend(share), Tone::chosen(chosen))
                 })
                 .into(),
         ),
-        titled(Sticker::Money, Line::Heading("Входящие заявки на вложение".into())),
+        titled(
+            Sticker::Money,
+            Line::Heading(tr!("Входящие заявки на вложение")),
+        ),
     ];
     let before = right.len();
     for (investor, o) in world.incoming_offers(game.player) {
-        right.push(Line::Text(format!(
-            "{} хочет вложить {} за {}",
-            world.companies[investor.index()].name,
-            money(o.amount),
-            part(o.count)
+        right.push(Line::Text(tr!(
+            "{investor} хочет вложить {sum} за {share}",
+            investor = &world.companies[investor.index()].name,
+            sum = money(o.amount),
+            share = part(o.count)
         )));
         right.push(Line::Row(vec![
-            deal("Подтвердить", Trade::Respond(o.id, true), Tone::Go),
-            deal("Отказать", Trade::Respond(o.id, false), Tone::Danger),
+            deal(tr!("Подтвердить"), Trade::Respond(o.id, true), Tone::Go),
+            deal(tr!("Отказать"), Trade::Respond(o.id, false), Tone::Danger),
         ]));
     }
     if right.len() == before {
-        right.push(Line::Note("Заявок нет.".into()));
+        right.push(Line::Note(tr!("Заявок нет.")));
     }
     right.push(titled(
         Sticker::Bond,
-        Line::Heading("Облигации компании".into()),
+        Line::Heading(tr!("Облигации компании")),
     ));
     if let Some(b) = c.portfolio.issue {
-        right.push(Line::Text(format!("Выпуск {}, купон {}, осталось {} мес. Купон платится каждый месяц, в конце — номинал. Не хватит денег — дефолт и рейтинг −{DEFAULT_PENALTY}.", money(b.amount), percent(b.coupon), b.left)));
+        right.push(Line::Text(tr!("Выпуск {sum}, купон {coupon}, осталось {months} мес. Купон платится каждый месяц, в конце — номинал. Не хватит денег — дефолт и рейтинг −{penalty}.", sum = money(b.amount), coupon = percent(b.coupon), months = b.left, penalty = DEFAULT_PENALTY)));
     } else {
-        right.push(Line::Note(
-            "Выпуск — заём у других компаний: деньги приходят по мере покупки.".into(),
-        ));
+        right.push(Line::Note(tr!(
+            "Выпуск — заём у других компаний: деньги приходят по мере покупки."
+        )));
         right.push(amount(state));
         right.push(field(
-            "Купон, %:",
+            tr!("Купон, %:"),
             Field::Coupon,
             format!("{}", state.coupon),
             &[("8%", 8.0), ("12%", 12.0), ("16%", 16.0)],
         ));
         let terms = BOND_TERMS.map(|months| {
-            let label = format!("Выпустить на {months} мес.");
+            let label = tr!("Выпустить на {months} мес.", months);
             deal(label, Trade::Issue(months), Tone::Template)
         });
         right.push(Line::Row(terms.into()));

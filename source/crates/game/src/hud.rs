@@ -13,6 +13,7 @@ use di_core::{
     config::WORK_ENERGY,
     format::{date, money},
 };
+use di_lang::{Lang, Phrase, num, phrase, tr};
 
 use crate::city::{
     GameCountry,
@@ -62,13 +63,14 @@ struct Value(usize);
 /// Что меняет набор кнопок; суммы и дата обновляются на месте.
 #[derive(PartialEq, Clone)]
 struct Layout {
+    lang: Lang,
     /// Выбранная скорость, действительная и потолок. Длительность дня сюда не входит: она меняется
     /// каждый день, а строка от неё не зависит.
     speeds: [Speed; 3],
     map: bool,
     /// Чужая партия: скорость видна, но меняет её хозяин.
     guest: bool,
-    info: String,
+    info: Phrase,
     /// Цвет репутации: 0 — хорошая, 1 — средняя, 2 — плохая.
     mood: u8,
     /// Баланс в минусе, месяц убыточный, сил на смену не хватает.
@@ -104,17 +106,20 @@ fn press(
             Tool::Pause => session.send(Command::Speed(state.toggle_pause(pace))),
             // гостю откажет хозяин: ответ виден в ленте сообщений
             Tool::Speed(speed) if !session.is_guest() && !pace.allows(speed) => {
-                state.info = format!("Высокая нагрузка. Доступно до ×{}", factor(pace.limit));
+                state.info = phrase!(
+                    "Высокая нагрузка. Доступно до ×{limit}",
+                    limit = factor(pace.limit)
+                );
                 cues.write(Cue::Error);
             }
             Tool::Speed(speed) => {
-                state.info.clear();
+                state.info = Phrase::EMPTY;
                 session.send(Command::Speed(speed));
             }
             Tool::Map => map.request_toggle = true,
             Tool::Friends => friends.open ^= true,
             Tool::Save => match session.save() {
-                Ok(()) => state.info = "Сохраняем партию…".into(),
+                Ok(()) => state.info = phrase!("Сохраняем партию…"),
                 Err(e) => state.info = e,
             },
             Tool::Menu => state.return_to_menu(session),
@@ -123,7 +128,7 @@ fn press(
 }
 
 fn factor(speed: Speed) -> String {
-    format!("{}", speed.factor()).replace('.', ",")
+    num(speed.factor(), 2).comma().short().to_string()
 }
 
 /// Город и район персонажа.
@@ -138,7 +143,7 @@ fn place(country: &Country, game: &Game) -> String {
     let name = &country.city(city).name;
     match plot.and_then(|p| country.site(p)) {
         Some(site) => format!("{name} · {}", site.district().name),
-        None => name.clone(),
+        None => name.clone().to_string(),
     }
 }
 
@@ -173,28 +178,34 @@ fn draw(
     let pace = snapshot.pace;
     let profit = company.turnover.revenue - company.turnover.cost;
     let texts = [
-        company.name.chars().take(16).collect::<String>(),
-        money(company.cash),
-        date(snapshot.game.world.cities.day),
-        format!("{:.0}", company.affairs.reputation.floor()),
+        company
+            .name
+            .to_string()
+            .chars()
+            .take(16)
+            .collect::<String>(),
+        money(company.cash).to_string(),
+        date(snapshot.game.world.cities.day).to_string(),
+        num(company.affairs.reputation.floor(), 0).to_string(),
         place(&country.0, &snapshot.game),
-        format!(
-            "капитал {}",
-            money(snapshot.game.world.net_worth(snapshot.game.player))
+        tr!(
+            "капитал {worth}",
+            worth = money(snapshot.game.world.net_worth(snapshot.game.player))
         ),
-        format!("за месяц {}", money(profit)),
-        format!(
-            "энергия {:.0}/{:.0}",
-            company.energy.floor(),
-            company.stats.max_energy()
+        tr!("за месяц {profit}", profit = money(profit)),
+        tr!(
+            "энергия {energy}/{max}",
+            energy = num(company.energy.floor(), 0),
+            max = num(company.stats.max_energy(), 0)
         ),
         if pace.effective == Speed::Max {
-            format!("Макс ×{:.0}", pace.rate)
+            tr!("Макс ×{rate}", rate = num(pace.rate, 0))
         } else {
-            "Макс".into()
+            tr!("Макс")
         },
     ];
     let layout = Layout {
+        lang: di_lang::current(),
         speeds: [pace.selected, pace.effective, pace.limit],
         map: map.active,
         guest: session.is_guest(),
@@ -238,9 +249,14 @@ fn draw(
             },
         ))
         .with_children(|bar| {
-            for (index, title) in ["КОМПАНИЯ", "БАЛАНС", "ДАТА", "РЕПУТАЦИЯ"]
-                .into_iter()
-                .enumerate()
+            for (index, title) in [
+                tr!("КОМПАНИЯ"),
+                tr!("БАЛАНС"),
+                tr!("ДАТА"),
+                tr!("РЕПУТАЦИЯ"),
+            ]
+            .into_iter()
+            .enumerate()
             {
                 bar.spawn(Node {
                     flex_direction: FlexDirection::Column,
@@ -281,10 +297,10 @@ fn draw(
             .with_children(|p| {
                 let paused = pace.selected == Speed::Paused;
                 let (label, color) = match (paused, layout.guest) {
-                    (true, false) => ("Далее", GOLD),
-                    (true, true) => ("Пауза", GOLD),
-                    (false, true) => ("Пауза", OFF),
-                    (false, false) => ("Пауза", CELL),
+                    (true, false) => (tr!("Далее##снять игру с паузы"), GOLD),
+                    (true, true) => (tr!("Пауза"), GOLD),
+                    (false, true) => (tr!("Пауза"), OFF),
+                    (false, false) => (tr!("Пауза"), CELL),
                 };
                 button(p, font, label, color, Tool::Pause);
                 for speed in Speed::LEVELS {
@@ -298,7 +314,7 @@ fn draw(
                     button(
                         p,
                         font,
-                        &format!("×{}", factor(speed)),
+                        format!("×{}", factor(speed)),
                         color,
                         Tool::Speed(speed),
                     );
@@ -310,23 +326,24 @@ fn draw(
                 };
                 button_with(p, font, &texts[8], color, Tool::Speed(Speed::Max), Value(8));
                 let toggle = if layout.map {
-                    "К персонажу"
+                    tr!("К персонажу")
                 } else {
-                    "Карта"
+                    tr!("Карта")
                 };
                 button(p, font, toggle, CELL, Tool::Map);
-                button(p, font, "Друзья", CELL, Tool::Friends);
-                button(p, font, "Сохранить", SEA, Tool::Save);
-                button(p, font, "В меню", CELL, Tool::Menu);
+                button(p, font, tr!("Друзья"), CELL, Tool::Friends);
+                button(p, font, tr!("Сохранить"), SEA, Tool::Save);
+                button(p, font, tr!("В меню"), CELL, Tool::Menu);
             });
         });
-    let mut info = layout.info.clone();
+    let mut info = layout.info.to_string();
     if pace.selected != pace.effective && pace.selected != Speed::Paused {
-        info = format!(
-            "Выбрано ×{}   ·   сейчас ×{} из-за нагрузки    {info}",
-            factor(pace.selected),
-            factor(pace.effective)
-        );
+        info = tr!(
+            "Выбрано ×{selected}   ·   сейчас ×{effective} из-за нагрузки",
+            selected = factor(pace.selected),
+            effective = factor(pace.effective)
+        ) + "    "
+            + &info;
     }
     if !info.is_empty() {
         commands.spawn((

@@ -9,6 +9,7 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
 };
 use di_core::{BuildingId, Product, UnitKind, cosmetics::Skin};
+use di_lang::{Lang, tr};
 
 use super::{Walker, Walking, room, shapes::Kit};
 use crate::city::{simulation::Current, stream::CityStage, surface::CityMaterials};
@@ -187,6 +188,8 @@ pub(super) struct RoomKey {
     pub kind: di_core::Building,
     pub units: Vec<(u8, UnitKind, Option<Product>, u32)>,
     pub skin: Option<Skin>,
+    /// Таблички комнаты написаны на этом языке.
+    pub lang: Lang,
 }
 
 fn clear_room(mut commands: Commands, parts: Query<Entity, With<RoomPart>>) {
@@ -220,6 +223,7 @@ fn room_scene(
                 building: inside.building,
                 kind: b.kind,
                 units,
+                lang: di_lang::current(),
                 skin: s.game.looks.0[b.kind.index()].skin,
             })
         });
@@ -347,7 +351,7 @@ pub(super) fn room_kit(key: &RoomKey) -> Kit {
                 kit.text(
                     desk.with_y(0.8),
                     Vec3::Y,
-                    &format!("Место {} свободно", slot + 1),
+                    tr!("Место {slot} свободно", slot = slot + 1),
                     [200, 205, 220],
                     0.6,
                 );
@@ -356,8 +360,13 @@ pub(super) fn room_kit(key: &RoomKey) -> Kit {
             room::desk(&mut kit, desk);
             super::equipment::build(&mut kit, *kind, *product, key.kind, desk);
             let text = match product {
-                Some(p) => format!("{} ур.{level}\n{}", kind.def().name, p.def().name),
-                None => format!("{} ур.{level}", kind.def().name),
+                Some(p) => tr!(
+                    "{unit} ур.{level}\n{product}",
+                    unit = kind.def().name,
+                    level = *level,
+                    product = p.def().name
+                ),
+                None => tr!("{unit} ур.{level}", unit = kind.def().name, level = *level),
             };
             kit.text(desk + Vec3::Y * 3.4, Vec3::Z, &text, [235, 240, 255], 0.9);
         }

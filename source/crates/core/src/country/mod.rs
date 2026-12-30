@@ -14,6 +14,7 @@ mod hauliers;
 mod plots;
 mod roads;
 
+use di_lang::{Key, Phrase};
 use std::sync::OnceLock;
 
 use bevy_tasks::{ParallelSlice, TaskPool};
@@ -82,7 +83,7 @@ impl CityId {
 
 #[derive(Debug)]
 pub struct TierDef {
-    pub name: &'static str,
+    pub name: Key,
     /// Доля среди созданных городов.
     weight: f64,
     size: (i32, i32),
@@ -98,10 +99,10 @@ pub struct TierDef {
 keyed_table! {
     /// Размер города. Сравнение `<` — старшинство.
     pub enum Tier: TierDef {
-        Town = "town" => TierDef { name: "посёлок", weight: 0.48, size: (20, 26), population: (15_000.0, 60_000.0), wealth: 0.72, density: 0.25, scale: 0.5, homes: 1 },
-        City = "city" => TierDef { name: "город", weight: 0.32, size: (28, 34), population: (60_000.0, 200_000.0), wealth: 0.85, density: 0.45, scale: 1.0, homes: 2 },
-        BigCity = "bigcity" => TierDef { name: "крупный город", weight: 0.15, size: (36, 42), population: (200_000.0, 550_000.0), wealth: 1.0, density: 0.65, scale: 1.5, homes: 3 },
-        Metropolis = "metropolis" => TierDef { name: "мегаполис", weight: 0.05, size: (44, 50), population: (550_000.0, 1_400_000.0), wealth: 1.25, density: 0.9, scale: 2.0, homes: 4 },
+        Town = "town" => TierDef { name: Key("посёлок"), weight: 0.48, size: (20, 26), population: (15_000.0, 60_000.0), wealth: 0.72, density: 0.25, scale: 0.5, homes: 1 },
+        City = "city" => TierDef { name: Key("город"), weight: 0.32, size: (28, 34), population: (60_000.0, 200_000.0), wealth: 0.85, density: 0.45, scale: 1.0, homes: 2 },
+        BigCity = "bigcity" => TierDef { name: Key("крупный город"), weight: 0.15, size: (36, 42), population: (200_000.0, 550_000.0), wealth: 1.0, density: 0.65, scale: 1.5, homes: 3 },
+        Metropolis = "metropolis" => TierDef { name: Key("мегаполис"), weight: 0.05, size: (44, 50), population: (550_000.0, 1_400_000.0), wealth: 1.25, density: 0.9, scale: 2.0, homes: 4 },
     }
 }
 
@@ -110,8 +111,8 @@ pub type Tastes = &'static [(Product, f64)];
 
 #[derive(Debug)]
 pub struct ProfileDef {
-    pub name: &'static str,
-    pub desc: &'static str,
+    pub name: Key,
+    pub desc: Key,
     /// Поправка достатка.
     wealth: f64,
     tastes: Tastes,
@@ -120,19 +121,19 @@ pub struct ProfileDef {
 keyed_table! {
     /// Чем живёт город.
     pub enum Profile: ProfileDef {
-        Agro = "agro" => ProfileDef { name: "Аграрный", desc: "плодородные поля и фермы", wealth: -0.1, tastes: &[(Product::Tools, 1.2)] },
-        Industrial = "industrial" => ProfileDef { name: "Промышленный", desc: "заводы и дешёвая промзона", wealth: 0.0, tastes: &[(Product::Tools, 1.3), (Product::TShirt, 1.1)] },
-        Mining = "mining" => ProfileDef { name: "Шахтёрский", desc: "горы и богатые недра", wealth: -0.05, tastes: &[(Product::Tools, 1.4)] },
-        Timber = "timber" => ProfileDef { name: "Лесной", desc: "леса и лесопилки", wealth: -0.08, tastes: &[(Product::Furniture, 1.3)] },
-        Port = "port" => ProfileDef { name: "Портовый", desc: "морской порт, дешёвый импорт", wealth: 0.05, tastes: &[(Product::Furniture, 1.1)] },
-        Resort = "resort" => ProfileDef { name: "Курортный", desc: "тёплое море и туристы", wealth: 0.15, tastes: &[(Product::Ring, 1.4), (Product::TShirt, 1.3)] },
-        Business = "business" => ProfileDef { name: "Деловой", desc: "офисы и богатые жители", wealth: 0.25, tastes: &[(Product::Computer, 1.4), (Product::Phone, 1.3)] },
+        Agro = "agro" => ProfileDef { name: Key("Аграрный"), desc: Key("плодородные поля и фермы"), wealth: -0.1, tastes: &[(Product::Tools, 1.2)] },
+        Industrial = "industrial" => ProfileDef { name: Key("Промышленный"), desc: Key("заводы и дешёвая промзона"), wealth: 0.0, tastes: &[(Product::Tools, 1.3), (Product::TShirt, 1.1)] },
+        Mining = "mining" => ProfileDef { name: Key("Шахтёрский"), desc: Key("горы и богатые недра"), wealth: -0.05, tastes: &[(Product::Tools, 1.4)] },
+        Timber = "timber" => ProfileDef { name: Key("Лесной"), desc: Key("леса и лесопилки"), wealth: -0.08, tastes: &[(Product::Furniture, 1.3)] },
+        Port = "port" => ProfileDef { name: Key("Портовый"), desc: Key("морской порт, дешёвый импорт"), wealth: 0.05, tastes: &[(Product::Furniture, 1.1)] },
+        Resort = "resort" => ProfileDef { name: Key("Курортный"), desc: Key("тёплое море и туристы"), wealth: 0.15, tastes: &[(Product::Ring, 1.4), (Product::TShirt, 1.3)] },
+        Business = "business" => ProfileDef { name: Key("Деловой"), desc: Key("офисы и богатые жители"), wealth: 0.25, tastes: &[(Product::Computer, 1.4), (Product::Phone, 1.3)] },
     }
 }
 
 #[derive(Debug)]
 pub struct DecorDef {
-    pub name: &'static str,
+    pub name: Key,
     /// Цена клетки = земля × `land` + `add`: выкуп и снос.
     pub land: f64,
     pub add: f64,
@@ -141,21 +142,21 @@ pub struct DecorDef {
 keyed_table! {
     /// Застройка клетки. Строить можно и поверх — дороже.
     pub enum Decor: DecorDef {
-        Tower = "tower" => DecorDef { name: "Многоэтажка", land: 2.5, add: 60_000.0 },
-        Midrise = "midrise" => DecorDef { name: "Жилой дом", land: 2.0, add: 30_000.0 },
-        Houses = "houses" => DecorDef { name: "Частные дома", land: 1.6, add: 15_000.0 },
-        Warehouse = "warehouse" => DecorDef { name: "Склады", land: 1.3, add: 10_000.0 },
-        Park = "park" => DecorDef { name: "Сквер", land: 1.2, add: 5000.0 },
-        Barn = "barn" => DecorDef { name: "Хутор", land: 1.3, add: 5000.0 },
-        Trees = "trees" => DecorDef { name: "Лес", land: 1.0, add: 0.0 },
-        Rocks = "rocks" => DecorDef { name: "Скалы", land: 1.0, add: 0.0 },
+        Tower = "tower" => DecorDef { name: Key("Многоэтажка"), land: 2.5, add: 60_000.0 },
+        Midrise = "midrise" => DecorDef { name: Key("Жилой дом"), land: 2.0, add: 30_000.0 },
+        Houses = "houses" => DecorDef { name: Key("Частные дома"), land: 1.6, add: 15_000.0 },
+        Warehouse = "warehouse" => DecorDef { name: Key("Склады"), land: 1.3, add: 10_000.0 },
+        Park = "park" => DecorDef { name: Key("Сквер"), land: 1.2, add: 5000.0 },
+        Barn = "barn" => DecorDef { name: Key("Хутор"), land: 1.3, add: 5000.0 },
+        Trees = "trees" => DecorDef { name: Key("Лес"), land: 1.0, add: 0.0 },
+        Rocks = "rocks" => DecorDef { name: Key("Скалы"), land: 1.0, add: 0.0 },
     }
 }
 
 /// Район города.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct District {
-    pub name: &'static str,
+    pub name: Key,
     pub zone: Zone,
     /// Центр района.
     pub x: f64,
@@ -203,8 +204,8 @@ pub struct CityClimate {
 pub struct City {
     /// Постоянное имя: сохранения и эталоны.
     pub key: String,
-    pub name: String,
-    pub desc: String,
+    pub name: Phrase,
+    pub desc: Phrase,
     pub profile: Profile,
     pub tier: Tier,
     /// Клеток по стороне.
@@ -247,8 +248,8 @@ pub struct City {
 /// Заготовка города: место в мире и списки заполняет [`Country::new`].
 const UNPLACED: City = City {
     key: String::new(),
-    name: String::new(),
-    desc: String::new(),
+    name: Phrase::EMPTY,
+    desc: Phrase::EMPTY,
     profile: Profile::Agro,
     tier: Tier::Town,
     size: 0,
@@ -385,7 +386,7 @@ pub struct Shelf {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Firm {
     pub key: String,
-    pub name: String,
+    pub name: Phrase,
     pub city: CityId,
     /// В каком районе фирма ищет клетку.
     pub zone: Zone,

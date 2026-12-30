@@ -2,6 +2,7 @@
 //! Проданный номинал определяется по портфелям владельцев.
 
 use super::*;
+use di_lang::{Key, money, num, phrase};
 
 pub const BOND_TERMS: [u32; 2] = [12, 36];
 pub const DEFAULT_PENALTY: f64 = 20.0;
@@ -30,16 +31,19 @@ pub fn ofz_rate(key: f64, months: u32) -> f64 {
 
 impl World {
     pub fn buy_ofz(&mut self, id: CompanyId, amount: f64, months: u32) -> Reply {
-        let amount = whole_amount(amount).ok_or("Сумма от $1 000")?;
+        let amount = whole_amount(amount).ok_or(phrase!(
+            "Сумма от {min}",
+            min = money(crate::finance::MIN_AMOUNT)
+        ))?;
         if !BOND_TERMS.contains(&months) {
-            return Err("Неверный срок".into());
+            return Err(phrase!("Неверный срок"));
         }
         let c = &mut self.companies[id.index()];
         if c.cash < amount {
-            return Err("Не хватает денег".into());
+            return Err(phrase!("Не хватает денег"));
         }
         if c.portfolio.ofz.len() >= 10 {
-            return Err("Не больше 10 выпусков ОФЗ".into());
+            return Err(phrase!("Не больше 10 выпусков ОФЗ"));
         }
         let coupon = ofz_rate(c.credit.key, months);
         c.cash -= amount;
@@ -51,10 +55,11 @@ impl World {
             left: months,
             next: c.day + MONTH,
         });
-        Ok(format!(
-            "ОФЗ на {months} мес.: {}, купон {:.2}% годовых",
-            money(amount),
-            coupon * 100.0
+        Ok(phrase!(
+            "ОФЗ на {months} мес.: {amount}, купон {coupon}% годовых",
+            months,
+            amount = money(amount),
+            coupon = num(coupon * 100.0, 2)
         ))
     }
 
@@ -64,11 +69,11 @@ impl World {
         let pos = bonds
             .iter()
             .position(|b| b.id == bond)
-            .ok_or("ОФЗ не найдены")?;
+            .ok_or(Key("ОФЗ не найдены"))?;
         let amount = bonds.remove(pos).amount * 0.99;
         self.exchange.cash -= amount;
         c.cash += amount;
-        Ok(format!("ОФЗ проданы: {}", money(amount)))
+        Ok(phrase!("ОФЗ проданы: {amount}", amount = money(amount)))
     }
 
     pub(super) fn service_ofz(&mut self, id: CompanyId) {
@@ -85,7 +90,10 @@ impl World {
                 let amount = c.portfolio.ofz.remove(i).amount;
                 self.exchange.cash -= amount;
                 c.cash += amount;
-                c.notify(format!("Биржа: ОФЗ погашены — {}", money(amount)));
+                c.notify(phrase!(
+                    "Биржа: ОФЗ погашены — {amount}",
+                    amount = money(amount)
+                ));
             }
             self.exchange.cash -= coupon;
             c.earn(coupon);
@@ -95,23 +103,24 @@ impl World {
     pub fn issue_bond(&mut self, id: CompanyId, amount: f64, coupon: f64, months: u32) -> Reply {
         let c = &self.companies[id.index()];
         if c.stage != CompanyStage::Public {
-            return Err("Облигации выпускает АО".into());
+            return Err(phrase!("Облигации выпускает АО"));
         }
         if c.portfolio.issue.is_some() {
-            return Err("Сначала погасите текущий выпуск".into());
+            return Err(phrase!("Сначала погасите текущий выпуск"));
         }
         let cap = (self.net_worth(id) * 0.5).floor();
         if !(100_000.0..=cap).contains(&amount) {
-            return Err(format!(
-                "Выпуск от $100 000 до половины капитала ({})",
-                money(cap)
+            return Err(phrase!(
+                "Выпуск от {min} до половины капитала ({cap})",
+                min = money(100_000.0),
+                cap = money(cap)
             ));
         }
         if !(0.01..=0.3).contains(&coupon) {
-            return Err("Купон от 1% до 30%".into());
+            return Err(phrase!("Купон от 1% до 30%"));
         }
         if !BOND_TERMS.contains(&months) {
-            return Err("Неверный срок".into());
+            return Err(phrase!("Неверный срок"));
         }
         let amount = amount.floor();
         self.companies[id.index()].portfolio.issue = Some(BondIssue {
@@ -121,10 +130,11 @@ impl World {
             left: months,
             next: c.day + MONTH,
         });
-        Ok(format!(
-            "Выпуск облигаций: {} на {months} мес., купон {:.1}%",
-            money(amount),
-            coupon * 100.0
+        Ok(phrase!(
+            "Выпуск облигаций: {amount} на {months} мес., купон {coupon}%",
+            amount = money(amount),
+            months,
+            coupon = num(coupon * 100.0, 1)
         ))
     }
 
@@ -137,30 +147,36 @@ impl World {
 
     pub fn buy_bond(&mut self, id: CompanyId, issuer: CompanyId, amount: f64) -> Reply {
         if id == issuer {
-            return Err("Свои облигации не покупают".into());
+            return Err(phrase!("Свои облигации не покупают"));
         }
         let issue = self
             .companies
             .get(issuer.index())
             .and_then(|c| c.portfolio.issue)
-            .ok_or("У компании нет облигаций в продаже")?;
-        let amount = whole_amount(amount).ok_or("Сумма от $1 000")?;
+            .ok_or(Key("У компании нет облигаций в продаже"))?;
+        let amount = whole_amount(amount).ok_or(phrase!(
+            "Сумма от {min}",
+            min = money(crate::finance::MIN_AMOUNT)
+        ))?;
         if self.bonds_sold(issuer) + amount > issue.amount {
-            return Err("Столько облигаций в выпуске уже нет".into());
+            return Err(phrase!("Столько облигаций в выпуске уже нет"));
         }
         let c = &mut self.companies[id.index()];
         if c.cash < amount {
-            return Err("Не хватает денег".into());
+            return Err(phrase!("Не хватает денег"));
         }
         c.cash -= amount;
         *c.portfolio.bonds.entry(issuer).or_default() += amount;
         let owner = &mut self.companies[issuer.index()];
         owner.cash += amount;
-        owner.notify(format!(
-            "Биржа: куплены ваши облигации на {}",
-            money(amount)
+        owner.notify(phrase!(
+            "Биржа: куплены ваши облигации на {amount}",
+            amount = money(amount)
         ));
-        Ok(format!("Куплены облигации на {}", money(amount)))
+        Ok(phrase!(
+            "Куплены облигации на {amount}",
+            amount = money(amount)
+        ))
     }
 
     pub(super) fn service_bond(&mut self, id: CompanyId) {
@@ -179,14 +195,15 @@ impl World {
         owner.portfolio.issue = (!last && !defaulted).then_some(b);
         if defaulted {
             owner.credit.rating -= DEFAULT_PENALTY;
-            owner.notify(format!(
-                "Биржа: дефолт по облигациям, рейтинг −{DEFAULT_PENALTY}"
+            owner.notify(phrase!(
+                "Биржа: дефолт по облигациям, рейтинг −{default_penalty}",
+                default_penalty = DEFAULT_PENALTY
             ));
         } else {
             owner.cash -= due;
             owner.turnover.cost += coupon;
             if last {
-                owner.notify("Биржа: выпуск облигаций погашен".into());
+                owner.notify(phrase!("Биржа: выпуск облигаций погашен"));
             }
         }
         if sold == 0.0 {
@@ -197,16 +214,20 @@ impl World {
                 continue;
             };
             if defaulted {
-                holder.notify("Биржа: дефолт, облигации списаны".into());
+                holder.notify(phrase!("Биржа: дефолт, облигации списаны"));
             } else {
                 let pay = due * amount / sold;
                 holder.cash += pay;
                 let what = if last {
-                    "погашение и купон"
+                    Key("погашение и купон")
                 } else {
-                    "купон"
+                    Key("купон")
                 };
-                holder.notify(format!("Биржа: {what} по облигациям {}", money(pay)));
+                holder.notify(phrase!(
+                    "Биржа: {what} по облигациям {pay}",
+                    what,
+                    pay = money(pay)
+                ));
             }
             if last || defaulted {
                 holder.portfolio.bonds.remove(&id);

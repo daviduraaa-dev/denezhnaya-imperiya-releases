@@ -12,12 +12,13 @@ use crate::company::{BuildingId, Company, CompanyId};
 use crate::country::{CityId, Country, Tier};
 use crate::economy::{Purpose, World};
 use crate::rounding::round2;
+use di_lang::{Key, Phrase, phrase};
 
 /// Условия банка относительно госбанка.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Policy {
-    pub name: &'static str,
-    pub about: &'static str,
+    pub name: Key,
+    pub about: Key,
     /// Надбавки к ставкам; `None` — банк этого не предлагает.
     deposits: Option<f64>,
     loan: Option<f64>,
@@ -31,8 +32,8 @@ pub struct Policy {
 }
 
 pub(super) const STATE: Policy = Policy {
-    name: "Государственный банк",
-    about: "Принимает вклады, выдаёт кредиты и ипотеку, покрывает минус на счёте",
+    name: Key("Государственный банк"),
+    about: Key("Принимает вклады, выдаёт кредиты и ипотеку, покрывает минус на счёте"),
     deposits: Some(0.0),
     loan: Some(0.0),
     mortgage: Some(0.0),
@@ -44,12 +45,12 @@ pub(super) const STATE: Policy = Policy {
 keyed_table! {
     /// Банки страны. Номер входит в сохранения: новые добавлять только в конец.
     pub enum National: Policy {
-        Saver = "saver" => Policy { name: "Вкладчик", about: "Лучшие вклады страны, в долг не даёт", deposits: Some(0.01), loan: None, mortgage: None, mortgage_share: 0.0, limit: 0.0, min_rating: 10.0 },
-        Savings = "savings" => Policy { name: "Сберкасса", about: "Хорошие вклады, небольшие кредиты", deposits: Some(0.005), loan: Some(0.01), mortgage: None, mortgage_share: 0.0, limit: 0.8, min_rating: 30.0 },
-        Trade = "trade" => Policy { name: "Деловой", about: "Дешёвые кредиты надёжным заёмщикам", deposits: Some(-0.005), loan: Some(-0.005), mortgage: None, mortgage_share: 0.0, limit: 1.0, min_rating: 60.0 },
-        Industry = "industry" => Policy { name: "Индустриальный", about: "Крупные кредиты на стройку", deposits: Some(0.0), loan: Some(0.02), mortgage: None, mortgage_share: 0.0, limit: 1.5, min_rating: 50.0 },
-        Homes = "homes" => Policy { name: "Ипотечный дом", about: "Только ипотека: больше и дешевле под залог здания", deposits: None, loan: None, mortgage: Some(-0.003), mortgage_share: 0.8, limit: 0.0, min_rating: 40.0 },
-        Express = "express" => Policy { name: "Экспресс", about: "Дорого, зато при любом рейтинге", deposits: None, loan: Some(0.08), mortgage: None, mortgage_share: 0.0, limit: 0.5, min_rating: -100.0 },
+        Saver = "saver" => Policy { name: Key("Вкладчик"), about: Key("Лучшие вклады страны, в долг не даёт"), deposits: Some(0.01), loan: None, mortgage: None, mortgage_share: 0.0, limit: 0.0, min_rating: 10.0 },
+        Savings = "savings" => Policy { name: Key("Сберкасса"), about: Key("Хорошие вклады, небольшие кредиты"), deposits: Some(0.005), loan: Some(0.01), mortgage: None, mortgage_share: 0.0, limit: 0.8, min_rating: 30.0 },
+        Trade = "trade" => Policy { name: Key("Деловой##банк"), about: Key("Дешёвые кредиты надёжным заёмщикам"), deposits: Some(-0.005), loan: Some(-0.005), mortgage: None, mortgage_share: 0.0, limit: 1.0, min_rating: 60.0 },
+        Industry = "industry" => Policy { name: Key("Индустриальный"), about: Key("Крупные кредиты на стройку"), deposits: Some(0.0), loan: Some(0.02), mortgage: None, mortgage_share: 0.0, limit: 1.5, min_rating: 50.0 },
+        Homes = "homes" => Policy { name: Key("Ипотечный дом"), about: Key("Только ипотека: больше и дешевле под залог здания"), deposits: None, loan: None, mortgage: Some(-0.003), mortgage_share: 0.8, limit: 0.0, min_rating: 40.0 },
+        Express = "express" => Policy { name: Key("Экспресс"), about: Key("Дорого, зато при любом рейтинге"), deposits: None, loan: Some(0.08), mortgage: None, mortgage_share: 0.0, limit: 0.5, min_rating: -100.0 },
     }
 }
 
@@ -59,8 +60,8 @@ impl Policy {
         let mut random = Purpose::Lenders.random(seed, 0, u64::from(city.0));
         let mut step = |min, max, step: f64| f64::from(random.integer(min, max)) * step;
         Self {
-            name: "Городской банк",
-            about: "Выгоднее госбанка, но работает только с предприятиями своего города",
+            name: Key("Городской банк"),
+            about: Key("Выгоднее госбанка, но работает только с предприятиями своего города"),
             deposits: Some(step(3, 8, 0.001)),
             loan: Some(step(-8, 5, 0.001)),
             mortgage: None,
@@ -142,8 +143,8 @@ impl Bank {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Terms {
     pub bank: Bank,
-    pub name: String,
-    pub about: &'static str,
+    pub name: Phrase,
+    pub about: Key,
     /// `None` — работает по всей стране.
     pub city: Option<CityId>,
     /// Ставки вкладов по [`DEPOSIT_TERMS`].
@@ -158,8 +159,8 @@ pub struct Terms {
     /// Сколько вклада вернёт государство, если банка не станет. `None` — банк не разоряется.
     pub insured: Option<f64>,
     /// Почему сейчас не примут вклад и не дадут в долг.
-    pub no_deposit: Option<String>,
-    pub no_loan: Option<String>,
+    pub no_deposit: Option<Phrase>,
+    pub no_loan: Option<Phrase>,
 }
 
 impl World {
@@ -183,13 +184,13 @@ impl World {
         country: &Country,
         client: CompanyId,
         bank: Bank,
-    ) -> Result<Terms, String> {
+    ) -> Result<Terms, Phrase> {
         let company = &self.companies[client.index()];
         let credit = &company.credit;
         let worth = self.net_worth(client);
         if let Bank::Company(account) = bank {
             let (partner, deposit, loan) =
-                self.partner(client, account, "Это ваш собственный банк")?;
+                self.partner(client, account, Key("Это ваш собственный банк"))?;
             let owner = &self.companies[account.owner.index()];
             let building = owner.building(account.building);
             let vault = building.and_then(|b| b.vault.as_ref());
@@ -197,7 +198,7 @@ impl World {
             return Ok(Terms {
                 bank,
                 name: partner.name,
-                about: "Банк другой компании: деньги, ставки и риск — её владельца",
+                about: Key("Банк другой компании: деньги, ставки и риск — её владельца"),
                 city: building.and_then(|b| country.city_of(b.plot)),
                 deposits: [deposit, None, None],
                 loan,
@@ -212,7 +213,11 @@ impl World {
         }
         let (policy, city) = self.policy(country, bank)?;
         let name = match city {
-            Some(id) => format!("{}, {}", policy.name, country.city(id).name),
+            Some(id) => phrase!(
+                "{bank}, {city}##городской банк",
+                bank = policy.name,
+                city = &country.city(id).name
+            ),
             None => policy.name.into(),
         };
         let outsider = city.and_then(|id| outsider(country, company, id));
@@ -234,7 +239,7 @@ impl World {
     }
 
     /// Поправки банка без хранилища и его город.
-    fn policy(&self, country: &Country, bank: Bank) -> Result<(Policy, Option<CityId>), String> {
+    fn policy(&self, country: &Country, bank: Bank) -> Result<(Policy, Option<CityId>), Phrase> {
         match bank {
             Bank::State => Ok((STATE, None)),
             Bank::National(bank) => Ok((*bank.def(), None)),
@@ -246,7 +251,7 @@ impl World {
             {
                 Ok((Policy::of_city(self.seed, id), Some(id)))
             }
-            _ => Err("Банк не найден".into()),
+            _ => Err(phrase!("Банк не найден")),
         }
     }
 
@@ -256,7 +261,7 @@ impl World {
         country: &Country,
         client: CompanyId,
         bank: Bank,
-    ) -> Result<(Policy, Option<Partner>), String> {
+    ) -> Result<(Policy, Option<Partner>), Phrase> {
         let (policy, city) = self.policy(country, bank)?;
         let company = &self.companies[client.index()];
         if let Some(why) = city.and_then(|id| outsider(country, company, id)) {
@@ -278,14 +283,14 @@ impl World {
     ) -> Reply {
         if let Bank::Company(account) = bank {
             if months != 0 {
-                return Err("Банк принимает вклады только до востребования".into());
+                return Err(phrase!("Банк принимает вклады только до востребования"));
             }
             return self.deposit_in_bank(client, account, amount);
         }
         let (policy, partner) = self.contract(country, client, bank)?;
         let company = &mut self.companies[client.index()];
         let rate = policy.deposit_rate(company, months);
-        let rate = rate.ok_or("Банк не принимает вклады")?;
+        let rate = rate.ok_or(Key("Банк не принимает вклады"))?;
         company.place_deposit(amount, months, rate, partner)
     }
 
@@ -316,7 +321,7 @@ impl World {
         building: BuildingId,
     ) -> Reply {
         if let Bank::Company(_) = bank {
-            return Err("Банк не выдаёт ипотеку".into());
+            return Err(phrase!("Банк не выдаёт ипотеку"));
         }
         let (policy, partner) = self.contract(country, client, bank)?;
         let company = &mut self.companies[client.index()];
@@ -334,7 +339,7 @@ impl World {
         let net_worth = self.net_worth(client);
         let company = &mut self.companies[client.index()];
         let rate = policy.loan_rate(company, LoanKind::Business);
-        let rate = rate.ok_or("Банк не выдаёт кредиты бизнесу")?;
+        let rate = rate.ok_or(Key("Банк не выдаёт кредиты бизнесу"))?;
         let limit = policy.limit(company, net_worth);
         company.borrow_loan(amount, months, rate, limit, policy.min_rating, partner)
     }
@@ -350,18 +355,18 @@ impl Company {
         building: BuildingId,
     ) -> Reply {
         let rate = policy.loan_rate(self, LoanKind::Mortgage);
-        let rate = rate.ok_or("Банк не выдаёт ипотеку")?;
+        let rate = rate.ok_or(Key("Банк не выдаёт ипотеку"))?;
         let (share, min_rating) = (policy.mortgage_share, policy.min_rating);
         self.pledge(amount, months, building, rate, share, min_rating, partner)
     }
 }
 
 /// Почему городской банк не работает с компанией: у неё нет здания в этом городе.
-fn outsider(country: &Country, company: &Company, city: CityId) -> Option<String> {
+fn outsider(country: &Country, company: &Company, city: CityId) -> Option<Phrase> {
     let mut open = company.buildings.iter().filter(|b| !b.stored);
     let here = open.any(|b| country.city_of(b.plot) == Some(city));
     (!here).then(|| {
         let name = &country.city(city).name;
-        format!("Нужно ваше здание в этом городе: {name}")
+        phrase!("Нужно ваше здание в этом городе: {name}", name)
     })
 }

@@ -118,7 +118,7 @@ fn a_city_bank_serves_only_its_city() {
     assert_eq!(terms(&world, Bank::City(CityId(0))).no_loan, None);
     let away = Bank::City(CityId(1));
     let refused = terms(&world, away).no_deposit.unwrap();
-    assert!(refused.contains(&COUNTRY.city(CityId(1)).name));
+    assert!(refused.ru().contains(&COUNTRY.city(CityId(1)).name.ru()));
     assert_eq!(
         world.open_deposit(&COUNTRY, A, away, 5000.0, 0),
         Err(refused)
@@ -155,7 +155,12 @@ fn contracts_follow_the_common_schedule() {
     world.take_loan(&COUNTRY, A, home, 60_000.0, 12).unwrap();
     let credit = &world.companies[0].credit;
     let (term, rating) = (credit.deposits[0].id, credit.rating);
-    assert!(credit.log.iter().any(|(_, t)| t.contains("«Вкладчик»")));
+    assert!(
+        credit
+            .log
+            .iter()
+            .any(|(_, t)| t.ru().contains("«Вкладчик»"))
+    );
     // досрочно срочный вклад — без процентов, как в госбанке
     let mut early = world.clone();
     live(&mut early, 10);
@@ -183,13 +188,13 @@ fn a_closed_bank_is_gone_but_the_deposit_is_not() {
         "свой банк не выбирают"
     );
     let refused = world.open_deposit(&COUNTRY, A, bank, 20_000.0, 3);
-    assert!(refused.unwrap_err().contains("до востребования"));
+    assert!(refused.unwrap_err().ru().contains("до востребования"));
     world.open_deposit(&COUNTRY, A, bank, 20_000.0, 0).unwrap();
     world.companies[1].drop_building(&COUNTRY, BuildingId(2));
     assert!(world.bank_terms(&COUNTRY, A, bank).is_err());
     assert!(world.banks(&COUNTRY, A).iter().all(|t| t.bank != bank));
     let id = world.companies[0].credit.deposits[0].id;
-    assert!(world.withdraw(A, id).unwrap().contains("страхование"));
+    assert!(world.withdraw(A, id).unwrap().ru().contains("страхование"));
 }
 
 /// Договоры с банками без хранилища записываются в прежнем виде партии.

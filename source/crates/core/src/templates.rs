@@ -7,6 +7,7 @@ use crate::products::{
 };
 use crate::units::UnitKind::{self, *};
 use TemplateGoods::*;
+use di_lang::Key;
 
 /// Чем занят отдел шаблона.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -35,9 +36,9 @@ pub struct TemplateUnit {
 #[derive(Debug)]
 pub struct Template {
     pub key: &'static str,
-    pub name: &'static str,
+    pub name: Key,
     pub building: Building,
-    pub desc: &'static str,
+    pub desc: Key,
     pub units: &'static [TemplateUnit],
 }
 
@@ -72,9 +73,9 @@ impl Template {
 pub static TEMPLATES: &[Template] = &[
     Template {
         key: "farm_wheat",
-        name: "Зерновая ферма",
+        name: Key("Зерновая ферма"),
         building: Building::Farm,
-        desc: "2 поля пшеницы + оптовый сбыт",
+        desc: Key("2 поля пшеницы + оптовый сбыт"),
         units: &[
             unit(1, Crop, Goods(Wheat)),
             unit(2, Crop, Goods(Wheat)),
@@ -83,9 +84,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "farm_dairy",
-        name: "Молочная ферма",
+        name: Key("Молочная ферма"),
         building: Building::Farm,
-        desc: "2 скотных двора + оптовый сбыт молока",
+        desc: Key("2 скотных двора + оптовый сбыт молока"),
         units: &[
             unit(1, Livestock, Goods(Milk)),
             unit(2, Livestock, Goods(Milk)),
@@ -94,9 +95,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "farm_cotton",
-        name: "Хлопковая плантация",
+        name: Key("Хлопковая плантация"),
         building: Building::Farm,
-        desc: "2 поля хлопка + оптовый сбыт",
+        desc: Key("2 поля хлопка + оптовый сбыт"),
         units: &[
             unit(1, Crop, Goods(Cotton)),
             unit(2, Crop, Goods(Cotton)),
@@ -105,9 +106,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "forestry",
-        name: "Лесозаготовка",
+        name: Key("Лесозаготовка"),
         building: Building::Forestry,
-        desc: "2 бригады лесорубов + оптовый сбыт",
+        desc: Key("2 бригады лесорубов + оптовый сбыт"),
         units: &[
             unit(1, Logging, Goods(Timber)),
             unit(2, Logging, Goods(Timber)),
@@ -116,9 +117,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "mine",
-        name: "Рудник",
+        name: Key("Рудник"),
         building: Building::Mine,
-        desc: "2 забоя + оптовый сбыт",
+        desc: Key("2 забоя + оптовый сбыт"),
         units: &[
             unit(1, Mining, Deposit),
             unit(2, Mining, Deposit),
@@ -127,9 +128,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "quarry",
-        name: "Карьер",
+        name: Key("Карьер"),
         building: Building::Quarry,
-        desc: "2 участка добычи + оптовый сбыт (глина, песок у воды, известняк в холмах)",
+        desc: Key("2 участка добычи + оптовый сбыт (глина, песок у воды, известняк в холмах)"),
         units: &[
             unit(1, Quarrying, QuarryBest),
             unit(2, Quarrying, QuarryBest),
@@ -138,9 +139,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "bakery",
-        name: "Хлебозавод",
+        name: Key("Хлебозавод"),
         building: Building::Factory,
-        desc: "Пшеница → мука → хлеб → опт",
+        desc: Key("Пшеница → мука → хлеб → опт"),
         units: &[
             unit(1, Purchase, Goods(Wheat)),
             unit(2, Manufacture, Goods(Flour)).from(&[1]),
@@ -150,9 +151,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "textile",
-        name: "Швейная фабрика",
+        name: Key("Швейная фабрика"),
         building: Building::Factory,
-        desc: "Хлопок → ткань → футболки → опт",
+        desc: Key("Хлопок → ткань → футболки → опт"),
         units: &[
             unit(1, Purchase, Goods(Cotton)),
             unit(2, Manufacture, Goods(Fabric)).from(&[1]),
@@ -162,9 +163,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "jewelry",
-        name: "Ювелирная мастерская",
+        name: Key("Ювелирная мастерская"),
         building: Building::Factory,
-        desc: "Золото → кольца → опт",
+        desc: Key("Золото → кольца → опт"),
         units: &[
             unit(1, Purchase, Goods(Gold)),
             unit(2, Manufacture, Goods(Ring)).from(&[1]),
@@ -173,9 +174,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "furniture",
-        name: "Мебельная фабрика",
+        name: Key("Мебельная фабрика"),
         building: Building::Factory,
-        desc: "Древесина → доски → мебель → опт",
+        desc: Key("Древесина → доски → мебель → опт"),
         units: &[
             unit(1, Purchase, Goods(Timber)),
             unit(2, Manufacture, Goods(Planks)).from(&[1]),
@@ -185,9 +186,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "steelworks",
-        name: "Металлургический завод",
+        name: Key("Металлургический завод"),
         building: Building::Factory,
-        desc: "Железо + уголь → сталь → инструменты → опт",
+        desc: Key("Железо + уголь → сталь → инструменты → опт"),
         units: &[
             unit(1, Purchase, Goods(Iron)),
             unit(4, Purchase, Goods(Coal)),
@@ -198,9 +199,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "brickworks",
-        name: "Кирпичный завод",
+        name: Key("Кирпичный завод"),
         building: Building::Factory,
-        desc: "Глина → кирпич и черепица → опт",
+        desc: Key("Глина → кирпич и черепица → опт"),
         units: &[
             unit(1, Purchase, Goods(Clay)),
             unit(2, Manufacture, Goods(Brick)).from(&[1]),
@@ -211,9 +212,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "cement",
-        name: "Цементный завод",
+        name: Key("Цементный завод"),
         building: Building::Factory,
-        desc: "Известняк + глина → цемент; + песок → бетон → опт",
+        desc: Key("Известняк + глина → цемент; + песок → бетон → опт"),
         units: &[
             unit(1, Purchase, Goods(Limestone)),
             unit(4, Purchase, Goods(Clay)),
@@ -225,9 +226,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "glassworks",
-        name: "Стекольный завод",
+        name: Key("Стекольный завод"),
         building: Building::Factory,
-        desc: "Песок → стекло → опт",
+        desc: Key("Песок → стекло → опт"),
         units: &[
             unit(1, Purchase, Goods(Sand)),
             unit(2, Manufacture, Goods(Glass)).from(&[1]),
@@ -236,9 +237,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "copperworks",
-        name: "Медеплавильный завод",
+        name: Key("Медеплавильный завод"),
         building: Building::Factory,
-        desc: "Медная руда + уголь → медь → опт",
+        desc: Key("Медная руда + уголь → медь → опт"),
         units: &[
             unit(1, Purchase, Goods(CopperOre)),
             unit(4, Purchase, Goods(Coal)),
@@ -248,9 +249,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "chips",
-        name: "Завод микросхем",
+        name: Key("Завод микросхем"),
         building: Building::Factory,
-        desc: "Песок + уголь → кремний → пластины; + медь → микросхемы → опт",
+        desc: Key("Песок + уголь → кремний → пластины; + медь → микросхемы → опт"),
         units: &[
             unit(1, Purchase, Goods(Sand)),
             unit(4, Purchase, Goods(Coal)),
@@ -263,9 +264,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "electronics",
-        name: "Сборка телефонов",
+        name: Key("Сборка телефонов"),
         building: Building::Factory,
-        desc: "Микросхемы + стекло → телефоны → опт",
+        desc: Key("Микросхемы + стекло → телефоны → опт"),
         units: &[
             unit(1, Purchase, Goods(Chip)),
             unit(4, Purchase, Goods(Glass)),
@@ -275,9 +276,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "grocery",
-        name: "Продуктовый магазин",
+        name: Key("Продуктовый магазин"),
         building: Building::Store,
-        desc: "Хлеб и молоко + реклама хлеба",
+        desc: Key("Хлеб и молоко + реклама хлеба"),
         units: &[
             unit(1, Purchase, Goods(Bread)),
             unit(2, Retail, Goods(Bread)).from(&[1]),
@@ -288,9 +289,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "clothes",
-        name: "Магазин одежды",
+        name: Key("Магазин одежды"),
         building: Building::Store,
-        desc: "Футболки + реклама",
+        desc: Key("Футболки + реклама"),
         units: &[
             unit(1, Purchase, Goods(TShirt)),
             unit(2, Retail, Goods(TShirt)).from(&[1]),
@@ -299,9 +300,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "jewelry_store",
-        name: "Ювелирный салон",
+        name: Key("Ювелирный салон"),
         building: Building::Store,
-        desc: "Кольца + реклама",
+        desc: Key("Кольца + реклама"),
         units: &[
             unit(1, Purchase, Goods(Ring)),
             unit(2, Retail, Goods(Ring)).from(&[1]),
@@ -310,9 +311,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "tech_store",
-        name: "Магазин электроники",
+        name: Key("Магазин электроники"),
         building: Building::Store,
-        desc: "Телефоны и компьютеры + реклама телефонов",
+        desc: Key("Телефоны и компьютеры + реклама телефонов"),
         units: &[
             unit(1, Purchase, Goods(Phone)),
             unit(2, Retail, Goods(Phone)).from(&[1]),
@@ -323,9 +324,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "hardware",
-        name: "Дом и инструмент",
+        name: Key("Дом и инструмент"),
         building: Building::Store,
-        desc: "Мебель и инструменты",
+        desc: Key("Мебель и инструменты"),
         units: &[
             unit(1, Purchase, Goods(Furniture)),
             unit(2, Retail, Goods(Furniture)).from(&[1]),
@@ -335,9 +336,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "farm_herbs",
-        name: "Плантация лекарственных трав",
+        name: Key("Плантация лекарственных трав"),
         building: Building::Farm,
-        desc: "2 поля трав + оптовый сбыт (любят тепло, около 20°)",
+        desc: Key("2 поля трав + оптовый сбыт (любят тепло, около 20°)"),
         units: &[
             unit(1, Crop, Goods(Herbs)),
             unit(2, Crop, Goods(Herbs)),
@@ -346,9 +347,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "chem_plant",
-        name: "Химический завод",
+        name: Key("Химический завод"),
         building: Building::Factory,
-        desc: "Известняк + уголь → химикаты",
+        desc: Key("Известняк + уголь → химикаты"),
         units: &[
             unit(1, Purchase, Goods(Limestone)),
             unit(4, Purchase, Goods(Coal)),
@@ -358,9 +359,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "pharma_plant",
-        name: "Фармацевтический завод",
+        name: Key("Фармацевтический завод"),
         building: Building::Factory,
-        desc: "Травы + химикаты → лекарства",
+        desc: Key("Травы + химикаты → лекарства"),
         units: &[
             unit(1, Purchase, Goods(Herbs)),
             unit(4, Purchase, Goods(Chemicals)),
@@ -370,9 +371,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "medequip_plant",
-        name: "Завод медтехники",
+        name: Key("Завод медтехники"),
         building: Building::Factory,
-        desc: "Микросхемы + сталь + стекло → медтехника для клиник",
+        desc: Key("Микросхемы + сталь + стекло → медтехника для клиник"),
         units: &[
             unit(1, Purchase, Goods(Chip)),
             unit(4, Purchase, Goods(Steel)),
@@ -383,9 +384,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "pharmacy",
-        name: "Аптека",
+        name: Key("Аптека"),
         building: Building::Pharmacy,
-        desc: "Лекарства + реклама: делает частную медицину города сильнее",
+        desc: Key("Лекарства + реклама: делает частную медицину города сильнее"),
         units: &[
             unit(1, Purchase, Goods(Drugs)),
             unit(2, Retail, Goods(Drugs)).from(&[1]),
@@ -394,9 +395,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "farm_sugar",
-        name: "Свекловичное поле",
+        name: Key("Свекловичное поле"),
         building: Building::Farm,
-        desc: "2 поля сахарной свёклы + опт (прохладно и влажно, около 14°)",
+        desc: Key("2 поля сахарной свёклы + опт (прохладно и влажно, около 14°)"),
         units: &[
             unit(1, Crop, Goods(SugarBeet)),
             unit(2, Crop, Goods(SugarBeet)),
@@ -405,9 +406,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "farm_sunflower",
-        name: "Поле подсолнечника",
+        name: Key("Поле подсолнечника"),
         building: Building::Farm,
-        desc: "2 поля подсолнечника + опт (тепло и сухо, около 22°)",
+        desc: Key("2 поля подсолнечника + опт (тепло и сухо, около 22°)"),
         units: &[
             unit(1, Crop, Goods(Sunflower)),
             unit(2, Crop, Goods(Sunflower)),
@@ -416,9 +417,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "farm_potato",
-        name: "Картофельное поле",
+        name: Key("Картофельное поле"),
         building: Building::Farm,
-        desc: "2 поля картофеля + опт (прохладно и влажно)",
+        desc: Key("2 поля картофеля + опт (прохладно и влажно)"),
         units: &[
             unit(1, Crop, Goods(Potato)),
             unit(2, Crop, Goods(Potato)),
@@ -427,9 +428,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "orchard",
-        name: "Фруктовый сад",
+        name: Key("Фруктовый сад"),
         building: Building::Farm,
-        desc: "2 сада + опт (тепло, около 22°)",
+        desc: Key("2 сада + опт (тепло, около 22°)"),
         units: &[
             unit(1, Crop, Goods(Fruit)),
             unit(2, Crop, Goods(Fruit)),
@@ -438,9 +439,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "coffee_farm",
-        name: "Кофейная плантация",
+        name: Key("Кофейная плантация"),
         building: Building::Farm,
-        desc: "2 плантации кофе + опт (жарко и влажно, около 26°)",
+        desc: Key("2 плантации кофе + опт (жарко и влажно, около 26°)"),
         units: &[
             unit(1, Crop, Goods(Coffee)),
             unit(2, Crop, Goods(Coffee)),
@@ -449,9 +450,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "ranch",
-        name: "Животноводческая ферма",
+        name: Key("Животноводческая ферма"),
         building: Building::Farm,
-        desc: "2 скотных двора (скот на мясо) + опт",
+        desc: Key("2 скотных двора (скот на мясо) + опт"),
         units: &[
             unit(1, Livestock, Goods(Cattle)),
             unit(2, Livestock, Goods(Cattle)),
@@ -460,9 +461,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "poultry",
-        name: "Птицефабрика",
+        name: Key("Птицефабрика"),
         building: Building::Farm,
-        desc: "2 птичника + опт яиц",
+        desc: Key("2 птичника + опт яиц"),
         units: &[
             unit(1, Livestock, Goods(Eggs)),
             unit(2, Livestock, Goods(Eggs)),
@@ -471,9 +472,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "sugar_mill",
-        name: "Сахарный завод",
+        name: Key("Сахарный завод"),
         building: Building::FoodPlant,
-        desc: "Свёкла → сахар → опт",
+        desc: Key("Свёкла → сахар → опт"),
         units: &[
             unit(1, Purchase, Goods(SugarBeet)),
             unit(2, Manufacture, Goods(Sugar)).from(&[1]),
@@ -482,9 +483,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "oil_mill",
-        name: "Маслобойня",
+        name: Key("Маслобойня"),
         building: Building::FoodPlant,
-        desc: "Подсолнечник → масло → опт",
+        desc: Key("Подсолнечник → масло → опт"),
         units: &[
             unit(1, Purchase, Goods(Sunflower)),
             unit(2, Manufacture, Goods(SunOil)).from(&[1]),
@@ -493,9 +494,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "pasta_plant",
-        name: "Макаронная фабрика",
+        name: Key("Макаронная фабрика"),
         building: Building::FoodPlant,
-        desc: "Мука → макароны → опт",
+        desc: Key("Мука → макароны → опт"),
         units: &[
             unit(1, Purchase, Goods(Flour)),
             unit(2, Manufacture, Goods(Pasta)).from(&[1]),
@@ -504,9 +505,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "crisps_plant",
-        name: "Завод чипсов",
+        name: Key("Завод чипсов"),
         building: Building::FoodPlant,
-        desc: "Картофель → чипсы → опт",
+        desc: Key("Картофель → чипсы → опт"),
         units: &[
             unit(1, Purchase, Goods(Potato)),
             unit(2, Manufacture, Goods(Crisps)).from(&[1]),
@@ -515,9 +516,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "coffee_roaster",
-        name: "Кофеобжарочный цех",
+        name: Key("Кофеобжарочный цех"),
         building: Building::FoodPlant,
-        desc: "Кофейные зёрна → молотый кофе → опт",
+        desc: Key("Кофейные зёрна → молотый кофе → опт"),
         units: &[
             unit(1, Purchase, Goods(Coffee)),
             unit(2, Manufacture, Goods(CoffeePack)).from(&[1]),
@@ -526,9 +527,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "dairy_plant",
-        name: "Молокозавод",
+        name: Key("Молокозавод"),
         building: Building::Dairy,
-        desc: "Молоко → сыр и сливочное масло → опт",
+        desc: Key("Молоко → сыр и сливочное масло → опт"),
         units: &[
             unit(1, Purchase, Goods(Milk)),
             unit(4, Purchase, Goods(Milk)),
@@ -540,9 +541,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "meat_plant",
-        name: "Мясокомбинат",
+        name: Key("Мясокомбинат"),
         building: Building::MeatPlant,
-        desc: "Скот → мясо → колбаса → опт",
+        desc: Key("Скот → мясо → колбаса → опт"),
         units: &[
             unit(1, Purchase, Goods(Cattle)),
             unit(2, Manufacture, Goods(Meat)).from(&[1]),
@@ -553,9 +554,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "tannery",
-        name: "Кожевенный завод",
+        name: Key("Кожевенный завод"),
         building: Building::MeatPlant,
-        desc: "Скот → кожа → опт (для обуви)",
+        desc: Key("Скот → кожа → опт (для обуви)"),
         units: &[
             unit(1, Purchase, Goods(Cattle)),
             unit(2, Manufacture, Goods(Leather)).from(&[1]),
@@ -564,9 +565,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "candy_plant",
-        name: "Кондитерская фабрика",
+        name: Key("Кондитерская фабрика"),
         building: Building::Confectionery,
-        desc: "Сахар + молоко → конфеты → опт",
+        desc: Key("Сахар + молоко → конфеты → опт"),
         units: &[
             unit(1, Purchase, Goods(Sugar)),
             unit(4, Purchase, Goods(Milk)),
@@ -576,9 +577,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "juice_plant",
-        name: "Сокозавод",
+        name: Key("Сокозавод"),
         building: Building::Drinks,
-        desc: "Фрукты → сок → опт",
+        desc: Key("Фрукты → сок → опт"),
         units: &[
             unit(1, Purchase, Goods(Fruit)),
             unit(2, Manufacture, Goods(Juice)).from(&[1]),
@@ -587,9 +588,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "soda_plant",
-        name: "Завод газировки",
+        name: Key("Завод газировки"),
         building: Building::Drinks,
-        desc: "Сахар → газировка → опт",
+        desc: Key("Сахар → газировка → опт"),
         units: &[
             unit(1, Purchase, Goods(Sugar)),
             unit(2, Manufacture, Goods(Soda)).from(&[1]),
@@ -598,9 +599,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "jeans_plant",
-        name: "Джинсовая фабрика",
+        name: Key("Джинсовая фабрика"),
         building: Building::Factory,
-        desc: "Хлопок → ткань → джинсы → опт",
+        desc: Key("Хлопок → ткань → джинсы → опт"),
         units: &[
             unit(1, Purchase, Goods(Cotton)),
             unit(2, Manufacture, Goods(Fabric)).from(&[1]),
@@ -610,9 +611,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "shoe_plant",
-        name: "Обувная фабрика",
+        name: Key("Обувная фабрика"),
         building: Building::Factory,
-        desc: "Кожа → обувь → опт",
+        desc: Key("Кожа → обувь → опт"),
         units: &[
             unit(1, Purchase, Goods(Leather)),
             unit(2, Manufacture, Goods(Shoes)).from(&[1]),
@@ -621,9 +622,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "oil_well",
-        name: "Нефтяная вышка",
+        name: Key("Нефтяная вышка"),
         building: Building::OilWell,
-        desc: "2 скважины + оптовый сбыт нефти (только на нефтяном месторождении)",
+        desc: Key("2 скважины + оптовый сбыт нефти (только на нефтяном месторождении)"),
         units: &[
             unit(1, Mining, Deposit),
             unit(2, Mining, Deposit),
@@ -632,9 +633,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "plastic_plant",
-        name: "Завод пластмасс",
+        name: Key("Завод пластмасс"),
         building: Building::Petrochem,
-        desc: "Нефть → пластик → опт",
+        desc: Key("Нефть → пластик → опт"),
         units: &[
             unit(1, Purchase, Goods(Crude)),
             unit(2, Manufacture, Goods(Plastic)).from(&[1]),
@@ -643,9 +644,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "toy_plant",
-        name: "Фабрика игрушек",
+        name: Key("Фабрика игрушек"),
         building: Building::Petrochem,
-        desc: "Нефть → пластик → игрушки → опт",
+        desc: Key("Нефть → пластик → игрушки → опт"),
         units: &[
             unit(1, Purchase, Goods(Crude)),
             unit(2, Manufacture, Goods(Plastic)).from(&[1]),
@@ -655,9 +656,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "battery_plant",
-        name: "Завод аккумуляторов",
+        name: Key("Завод аккумуляторов"),
         building: Building::TechPlant,
-        desc: "Медь + химикаты → аккумуляторы → опт",
+        desc: Key("Медь + химикаты → аккумуляторы → опт"),
         units: &[
             unit(1, Purchase, Goods(Copper)),
             unit(4, Purchase, Goods(Chemicals)),
@@ -667,9 +668,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "tv_plant",
-        name: "Завод телевизоров",
+        name: Key("Завод телевизоров"),
         building: Building::TechPlant,
-        desc: "Микросхемы + стекло + пластик → телевизоры → опт",
+        desc: Key("Микросхемы + стекло + пластик → телевизоры → опт"),
         units: &[
             unit(1, Purchase, Goods(Chip)),
             unit(4, Purchase, Goods(Glass)),
@@ -680,9 +681,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "laptop_plant",
-        name: "Завод ноутбуков",
+        name: Key("Завод ноутбуков"),
         building: Building::TechPlant,
-        desc: "Микросхемы + аккумуляторы + пластик → ноутбуки → опт",
+        desc: Key("Микросхемы + аккумуляторы + пластик → ноутбуки → опт"),
         units: &[
             unit(1, Purchase, Goods(Chip)),
             unit(4, Purchase, Goods(Battery)),
@@ -693,9 +694,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "console_plant",
-        name: "Завод приставок",
+        name: Key("Завод приставок"),
         building: Building::TechPlant,
-        desc: "Микросхемы + пластик → игровые приставки → опт",
+        desc: Key("Микросхемы + пластик → игровые приставки → опт"),
         units: &[
             unit(1, Purchase, Goods(Chip)),
             unit(4, Purchase, Goods(Plastic)),
@@ -705,9 +706,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "appliance_plant",
-        name: "Завод бытовой техники",
+        name: Key("Завод бытовой техники"),
         building: Building::TechPlant,
-        desc: "Сталь + пластик + микросхемы → техника → опт",
+        desc: Key("Сталь + пластик + микросхемы → техника → опт"),
         units: &[
             unit(1, Purchase, Goods(Steel)),
             unit(4, Purchase, Goods(Plastic)),
@@ -718,9 +719,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "deli",
-        name: "Гастроном",
+        name: Key("Гастроном"),
         building: Building::Store,
-        desc: "Сыр, колбаса и конфеты + реклама сыра",
+        desc: Key("Сыр, колбаса и конфеты + реклама сыра"),
         units: &[
             unit(1, Purchase, Goods(Cheese)),
             unit(2, Retail, Goods(Cheese)).from(&[1]),
@@ -733,9 +734,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "market",
-        name: "Продукты у дома",
+        name: Key("Продукты у дома"),
         building: Building::Store,
-        desc: "Яйца, макароны и масло + реклама",
+        desc: Key("Яйца, макароны и масло + реклама"),
         units: &[
             unit(1, Purchase, Goods(Eggs)),
             unit(2, Retail, Goods(Eggs)).from(&[1]),
@@ -748,9 +749,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "snacks",
-        name: "Напитки и снеки",
+        name: Key("Напитки и снеки"),
         building: Building::Store,
-        desc: "Газировка, сок и чипсы + реклама",
+        desc: Key("Газировка, сок и чипсы + реклама"),
         units: &[
             unit(1, Purchase, Goods(Soda)),
             unit(2, Retail, Goods(Soda)).from(&[1]),
@@ -763,9 +764,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "fashion",
-        name: "Джинсы и обувь",
+        name: Key("Джинсы и обувь"),
         building: Building::Store,
-        desc: "Джинсы и обувь + реклама",
+        desc: Key("Джинсы и обувь + реклама"),
         units: &[
             unit(1, Purchase, Goods(Jeans)),
             unit(2, Retail, Goods(Jeans)).from(&[1]),
@@ -776,9 +777,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "toy_store",
-        name: "Детский мир",
+        name: Key("Детский мир"),
         building: Building::Store,
-        desc: "Игрушки и приставки + реклама",
+        desc: Key("Игрушки и приставки + реклама"),
         units: &[
             unit(1, Purchase, Goods(Toys)),
             unit(2, Retail, Goods(Toys)).from(&[1]),
@@ -789,9 +790,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "home_tech",
-        name: "Техника для дома",
+        name: Key("Техника для дома"),
         building: Building::Store,
-        desc: "Телевизоры, ноутбуки, бытовая техника + реклама",
+        desc: Key("Телевизоры, ноутбуки, бытовая техника + реклама"),
         units: &[
             unit(1, Purchase, Goods(Tv)),
             unit(2, Retail, Goods(Tv)).from(&[1]),
@@ -804,9 +805,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "coffee_shop",
-        name: "Кофейня",
+        name: Key("Кофейня"),
         building: Building::Store,
-        desc: "Молотый кофе и конфеты + реклама",
+        desc: Key("Молотый кофе и конфеты + реклама"),
         units: &[
             unit(1, Purchase, Goods(CoffeePack)),
             unit(2, Retail, Goods(CoffeePack)).from(&[1]),
@@ -817,9 +818,11 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "academy_life",
-        name: "Академия наук о жизни",
+        name: Key("Академия наук о жизни"),
         building: Building::Academy,
-        desc: "4 лаборатории: сельское хозяйство, пищевая, лёгкая промышленность, фармацевтика (втрое сильнее заводских)",
+        desc: Key(
+            "4 лаборатории: сельское хозяйство, пищевая, лёгкая промышленность, фармацевтика (втрое сильнее заводских)",
+        ),
         units: &[
             unit(1, Research, Study(Industry::Agro)),
             unit(2, Research, Study(Industry::Food)),
@@ -829,9 +832,11 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "academy_tech",
-        name: "Технический университет",
+        name: Key("Технический университет"),
         building: Building::Academy,
-        desc: "4 лаборатории: металлургия, стройматериалы, электроника, нефтехимия (втрое сильнее заводских)",
+        desc: Key(
+            "4 лаборатории: металлургия, стройматериалы, электроника, нефтехимия (втрое сильнее заводских)",
+        ),
         units: &[
             unit(1, Research, Study(Industry::Metal)),
             unit(2, Research, Study(Industry::Materials)),
@@ -841,9 +846,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "refinery",
-        name: "Нефтеперерабатывающий завод",
+        name: Key("Нефтеперерабатывающий завод"),
         building: Building::Petrochem,
-        desc: "Нефть → бензин → опт (для заправок)",
+        desc: Key("Нефть → бензин → опт (для заправок)"),
         units: &[
             unit(1, Purchase, Goods(Crude)),
             unit(2, Manufacture, Goods(Fuel)).from(&[1]),
@@ -852,9 +857,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "gas_station",
-        name: "Заправка",
+        name: Key("Заправка"),
         building: Building::GasStation,
-        desc: "Бензин + реклама",
+        desc: Key("Бензин + реклама"),
         units: &[
             unit(1, Purchase, Goods(Fuel)),
             unit(2, Retail, Goods(Fuel)).from(&[1]),
@@ -863,9 +868,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "car_dealer",
-        name: "Автосалон",
+        name: Key("Автосалон"),
         building: Building::CarShop,
-        desc: "Легковые, фургоны и грузовики в одном зале + реклама",
+        desc: Key("Легковые, фургоны и грузовики в одном зале + реклама"),
         units: &[
             unit(1, Purchase, Goods(Car)).extra(&[Van, Truck]),
             unit(2, Retail, Goods(Car)).extra(&[Van, Truck]).from(&[1]),
@@ -874,9 +879,9 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "car_plant",
-        name: "Автозавод",
+        name: Key("Автозавод"),
         building: Building::CarPlant,
-        desc: "Двигатели, шины, сталь, стекло, микросхемы, пластик → легковые → опт",
+        desc: Key("Двигатели, шины, сталь, стекло, микросхемы, пластик → легковые → опт"),
         units: &[
             unit(1, Purchase, Goods(Engine)).extra(&[Tires]),
             unit(2, Purchase, Goods(Steel)),
@@ -889,9 +894,11 @@ pub static TEMPLATES: &[Template] = &[
     },
     Template {
         key: "logistics_co",
-        name: "Транспортная компания",
+        name: Key("Транспортная компания"),
         building: Building::Logistics,
-        desc: "Грузовики и бензин → свой автопарк: возит ваши грузы между городами без платы перевозчику",
+        desc: Key(
+            "Грузовики и бензин → свой автопарк: возит ваши грузы между городами без платы перевозчику",
+        ),
         units: &[
             unit(1, Purchase, Goods(Truck)),
             unit(4, Purchase, Goods(Fuel)),

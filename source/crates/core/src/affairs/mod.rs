@@ -10,6 +10,7 @@ mod catalog;
 mod industries;
 mod services;
 
+use di_lang::{Key, phrase};
 use serde::{Deserialize, Serialize};
 
 use crate::buildings::{Building, CompanyStage, Property};
@@ -171,13 +172,13 @@ impl Affairs {
     }
 
     /// Репутация словом.
-    pub fn grade(&self) -> &'static str {
+    pub fn grade(&self) -> Key {
         match self.reputation {
-            90.0.. => "отличная",
-            70.0.. => "хорошая",
-            50.0.. => "средняя",
-            25.0.. => "плохая",
-            _ => "ужасная",
+            90.0.. => Key("отличная"),
+            70.0.. => Key("хорошая"),
+            50.0.. => Key("средняя"),
+            25.0.. => Key("плохая"),
+            _ => Key("ужасная"),
         }
     }
 
@@ -412,10 +413,11 @@ impl World {
             };
             if let Ok(text) = self.resolve(id, open.id, choice, By::Managers) {
                 let company = &mut self.companies[id.index()];
-                company.notify(format!(
-                    "{}: «{}». {text}",
-                    Role::Affairs.def().name,
-                    def.name
+                company.notify(phrase!(
+                    "{role}: «{event}». {text}##ивент решён",
+                    role = Role::Affairs.def().name,
+                    event = def.name,
+                    text
                 ));
                 company.managers.count(Role::Affairs);
             }
@@ -431,13 +433,16 @@ impl World {
         let (seed, day) = (self.seed, self.cities.day);
         let company = &mut self.companies[id.index()];
         let index = company.affairs.open.iter().position(|o| o.id == open);
-        let index = index.ok_or("Этот ивент уже решён")?;
+        let index = index.ok_or(Key("Этот ивент уже решён"))?;
         let event = company.affairs.open[index];
         let def = event.event.def().choices.get(usize::from(choice));
-        let def = def.ok_or("Нет такого ответа")?;
+        let def = def.ok_or(Key("Нет такого ответа"))?;
         let price = event.share(def.cost);
         if price > 0.0 && company.cash < price {
-            return Err(format!("Не хватает денег, нужно {}", money(price)));
+            return Err(phrase!(
+                "Не хватает денег, нужно {price}",
+                price = money(price)
+            ));
         }
         let part = u64::from(id.0) << 40 | u64::from(open) << 8 | u64::from(choice);
         let mut random = Purpose::Choices.random(seed, event.day, part);

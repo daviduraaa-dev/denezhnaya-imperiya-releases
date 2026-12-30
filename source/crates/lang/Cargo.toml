@@ -1,0 +1,13 @@
+[package]
+name = "di_lang"
+description = "Денежная империя: перевод текстов, числа и даты на языке игрока"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[lints]
+workspace = true

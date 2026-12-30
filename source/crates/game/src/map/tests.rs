@@ -460,7 +460,11 @@ fn deliveries_in_the_building_panel() {
     let hauliers = &country.city(CityId(0)).hauliers;
     let shown = lines(&country, &game, plot, &panel);
     for h in hauliers {
-        assert!(button(&shown, &h.name).is_some(), "нет {}", h.name);
+        assert!(
+            button(&shown, &h.name.to_string()).is_some(),
+            "нет {}",
+            h.name
+        );
     }
     let chosen = hauliers.last().unwrap();
     press(
@@ -555,13 +559,16 @@ fn looks_are_tried_on_then_worn_in_the_building_panel() {
     };
     let shown = press(&mut panel, &mut game, "Оформление");
     for series in Series::ALL {
-        assert!(has(&shown, series.def().name));
+        assert!(has(&shown, series.def().name.ru()));
     }
     for decor in Decor::ALL {
-        assert!(has(&shown, decor.def().name));
+        assert!(has(&shown, decor.def().name.ru()));
     }
     for premium in Premium::ALL {
-        assert!(!has(&shown, premium.def().name), "премиум не для магазина");
+        assert!(
+            !has(&shown, premium.def().name.ru()),
+            "премиум не для магазина"
+        );
     }
     assert!(!has(&shown, "Надеть на все здания"));
     press(&mut panel, &mut game, "Розовая серия");

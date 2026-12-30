@@ -3,7 +3,10 @@
 //! Все города берут числа из одной последовательности [`Random`], а место города зависит от прежних,
 //! поэтому список создаётся строго по порядку. Порядок обращений к генератору менять нельзя:
 //! сдвинется вся страна.
+//!
+//! Перевод: все строки этого файла — ключи.
 
+use di_lang::{Key, Phrase, phrase};
 use std::collections::HashSet;
 use std::f64::consts::TAU;
 
@@ -40,6 +43,7 @@ const MIN_DISTANCE: f64 = 420.0;
 /// Столько первых созданных городов встают у моря.
 const COASTAL_FIRST: usize = 20;
 
+// Без перевода, как и части ниже: из них складывается имя города, другим языкам — латиницей.
 #[rustfmt::skip]
 const STEMS: [&str; 48] = [
     "берёзов", "соснов", "дубов", "кедров", "лугов", "ключев", "ольхов", "липов", "елов", "рябинов",
@@ -48,7 +52,9 @@ const STEMS: [&str; 48] = [
     "светлов", "ясенев", "тополев", "черёмухов", "снегов", "морозов", "громов", "ветров", "солнцев",
     "каменев", "лесков", "полев", "садов", "мостов", "заречнев", "зорин", "красилов", "ковалёв",
 ];
+// без перевода
 const SUFFIXES: [&str; 5] = ["ск", "ск", "о", "ка", "ец"];
+// без перевода
 #[rustfmt::skip]
 const PREFIXES: [&str; 10] = ["", "", "", "", "Ново", "Старо", "Верхне", "Нижне", "Красно", "Бело"];
 
@@ -71,7 +77,7 @@ pub fn coast_z(x: f64) -> f64 {
 
 pub(super) fn extend(cities: &mut Vec<City>, deposits: &mut Vec<Deposit>, firms: &mut Vec<Firm>) {
     let mut rng = Random::new(SEED * 7 + 11);
-    let mut names: HashSet<String> = cities.iter().map(|c| c.name.clone()).collect();
+    let mut names: HashSet<String> = cities.iter().map(|c| c.name.ru()).collect();
     let handmade = cities.len();
     while cities.len() < CITY_COUNT {
         let id = CityId(cities.len() as u16);
@@ -195,8 +201,13 @@ fn new_city(
     let density = (t.density + rng.range(-0.05, 0.05)).clamp(0.15, 1.0);
     City {
         key: format!("g{}", id.seed()),
-        name,
-        desc: format!("{} {}: {}.", p.name, t.name, p.desc),
+        name: Phrase::proper(name),
+        desc: phrase!(
+            "{profile} {tier}: {about}.##описание города",
+            profile = p.name,
+            tier = t.name,
+            about = p.desc
+        ),
         profile,
         tier,
         size,
@@ -330,17 +341,17 @@ fn new_districts(
     .flat_map(|(zone, count)| std::iter::repeat_n(zone, count))
     .collect::<Vec<_>>();
 
-    let mut names: [std::iter::Cycle<std::vec::IntoIter<&str>>; Zone::COUNT] =
+    let mut names: [std::iter::Cycle<std::vec::IntoIter<Key>>; Zone::COUNT] =
         std::array::from_fn(|_| Vec::new().into_iter().cycle());
     for (zone, list) in DISTRICT_NAMES {
-        let mut list = list.to_vec();
+        let mut list: Vec<_> = list.iter().map(|&name| Key(name)).collect();
         rng.shuffle(&mut list);
         names[zone.index()] = list.into_iter().cycle();
     }
     let mut name = |zone: Zone| names[zone.index()].next().expect("у района есть названия");
 
     let mut districts = vec![District {
-        name: "Центр",
+        name: Key("Центр"),
         zone: Center,
         x: 0.0,
         z: 0.0,
@@ -477,7 +488,7 @@ fn add_firms(rng: &mut Random, city: &City, id: CityId, out: &mut Vec<Firm>) {
     let mut firm = |suffix, title, zone, kind, offers, retail| {
         out.push(Firm {
             key: format!("{}_{suffix}", city.key),
-            name: format!("{title} «{name}»"),
+            name: phrase!("{title} «{name}»##фирма", title = Key(title), name),
             city: id,
             zone,
             kind,

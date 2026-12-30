@@ -5,6 +5,7 @@
 //! подмена не закончена, и следующий запуск вернёт прежнюю версию (`rollback`).
 
 use crate::sys::{Sha256, Site, file_version};
+use di_lang::{Key, Phrase, num, phrase};
 use std::{
     ffi::OsString,
     fs::{self, File, OpenOptions},
@@ -24,11 +25,12 @@ const ADDRESS: &str = match option_env!("LOADER_ADDRESS") {
     }
 };
 
-pub fn site() -> Result<Site, String> {
-    Site::parse(ADDRESS).ok_or_else(|| "Адрес сервера записан неверно.".into())
+pub fn site() -> Result<Site, Phrase> {
+    Site::parse(ADDRESS).ok_or_else(|| Key("Адрес сервера записан неверно.").into())
 }
 
 pub const GAME: &str = "denezhnaya-imperiya.exe";
+// без перевода: имя файла
 pub const LAUNCHER: &str = "Денежная империя.exe";
 const CATALOG: &str = "assets/models/catalog.json";
 const ARCHIVE: &str = "denezhnaya-imperiya-windows.zip";
@@ -88,21 +90,21 @@ fn parse_release(text: &str) -> Option<Release> {
     })
 }
 
-pub fn latest(site: &Site) -> Result<Release, String> {
+pub fn latest(site: &Site) -> Result<Release, Phrase> {
     read_release(site, LATEST)
 }
 
-pub(crate) fn read_release(site: &Site, file: &str) -> Result<Release, String> {
+pub(crate) fn read_release(site: &Site, file: &str) -> Result<Release, Phrase> {
     parse_release(&read_text(site, file)?)
-        .ok_or_else(|| "Сервер прислал непонятный ответ о новой версии.".into())
+        .ok_or_else(|| Key("Сервер прислал непонятный ответ о новой версии.").into())
 }
 
-fn read_text(site: &Site, file: &str) -> Result<String, String> {
+fn read_text(site: &Site, file: &str) -> Result<String, Phrase> {
     let mut text = String::new();
     site.open(file, 0)?
         .take(16 * 1024)
         .read_to_string(&mut text)
-        .map_err(|_| "Связь с сервером прервалась.")?;
+        .map_err(|_| Key("Связь с сервером прервалась."))?;
     Ok(text)
 }
 
@@ -141,21 +143,26 @@ pub type Report<'a> = &'a mut dyn FnMut(Stage) -> bool;
 #[derive(Default)]
 pub struct Meter {
     mark: Option<(Instant, u64)>,
-    speed: String,
+    speed: Phrase,
 }
 
 impl Meter {
-    pub fn text(&mut self, done: u64, total: u64) -> String {
+    pub fn text(&mut self, done: u64, total: u64) -> Phrase {
         // Отсчёт от первого замера: продолженная загрузка начинается не с нуля.
         let (since, before) = *self.mark.get_or_insert_with(|| (Instant::now(), done));
         let seconds = since.elapsed().as_secs_f64();
         if seconds >= 1. {
             let speed = megabytes(done.saturating_sub(before)) / seconds;
-            self.speed = format!("\n{speed:.1} МБ/с").replace('.', ",");
+            self.speed = phrase!("\n{speed} МБ/с", speed = num(speed, 1).comma());
             self.mark = Some((Instant::now(), done));
         }
         let (done, total) = (megabytes(done), megabytes(total));
-        format!("{done:.0} из {total:.0} МБ{}", self.speed)
+        phrase!(
+            "{done} из {total} МБ",
+            done = num(done, 0),
+            total = num(total, 0)
+        )
+        .then(self.speed.clone())
     }
 }
 
@@ -163,8 +170,8 @@ pub fn megabytes(bytes: u64) -> f64 {
     bytes as f64 / 1e6
 }
 
-const CANCELLED: &str = "Загрузка остановлена.";
-const BROKEN: &str = "Связь прервалась. Повторите: загрузка продолжится с того же места.";
+const CANCELLED: Key = Key("Загрузка остановлена.");
+const BROKEN: Key = Key("Связь прервалась. Повторите: загрузка продолжится с того же места.");
 
 /// Игра ли лежит в этой папке. Одного exe мало: его мог удалить антивирус.
 pub fn is_game(dir: &Path) -> bool {
@@ -183,7 +190,7 @@ pub fn installed(dir: &Path) -> Option<Version> {
 
 /// Заканчивает то, что оборвалось в прошлый раз: возвращает прежнюю версию.
 /// `true` — файлы игры, в том числе лаунчер, сейчас сменились.
-pub fn repair(dir: &Path) -> Result<bool, String> {
+pub fn repair(dir: &Path) -> Result<bool, Phrase> {
     if !dir.join(WORK).join("old").exists() {
         return Ok(false);
     }
@@ -212,7 +219,7 @@ pub fn tidy(dir: &Path) {
     }
 }
 
-pub fn update(dir: &Path, site: &Site, release: &Release, report: Report) -> Result<(), String> {
+pub fn update(dir: &Path, site: &Site, release: &Release, report: Report) -> Result<(), Phrase> {
     fs::create_dir_all(dir).map_err(|e| explain(&e))?;
     let _lock = lock(dir)?;
     rollback(dir)?;
@@ -221,9 +228,9 @@ pub fn update(dir: &Path, site: &Site, release: &Release, report: Report) -> Res
         return Ok(());
     }
     if !is_game(dir) && holds_strange_files(dir) {
-        return Err(format!(
-            "В папке {} лежат чужие файлы. Уберите их или выберите для игры другое место.",
-            dir.display()
+        return Err(phrase!(
+            "В папке {folder} лежат чужие файлы. Уберите их или выберите для игры другое место.",
+            folder = dir.display().to_string()
         ));
     }
     check_closed(dir)?;
@@ -277,7 +284,7 @@ pub(crate) fn download(
     release: &Release,
     to: &Path,
     report: Report,
-) -> Result<(), String> {
+) -> Result<(), Phrase> {
     let mut file = OpenOptions::new()
         .read(true)
         .write(true)
@@ -329,7 +336,7 @@ pub(crate) fn download(
     drop(file);
     if done > release.size || hash.finish() != release.sha256 {
         let _ = remove(to);
-        return Err("Скачанный файл не прошёл проверку, поэтому он не установлен.".into());
+        return Err(Key("Скачанный файл не прошёл проверку, поэтому он не установлен.").into());
     }
     Ok(())
 }
@@ -357,8 +364,8 @@ fn is_players(path: &Path) -> bool {
     top.eq_ignore_ascii_case(WORK) || PLAYER.iter().any(|name| top.eq_ignore_ascii_case(name))
 }
 
-fn unpack(archive: &Path, to: &Path, release: &Release, report: Report) -> Result<(), String> {
-    let damaged = |_| "Архив с игрой повреждён.".to_string();
+fn unpack(archive: &Path, to: &Path, release: &Release, report: Report) -> Result<(), Phrase> {
+    let damaged = |_| Phrase::from(Key("Архив с игрой повреждён."));
     let file = File::open(archive).map_err(|e| explain(&e))?;
     let mut zip = zip::ZipArchive::new(io::BufReader::new(file)).map_err(damaged)?;
     for i in 0..zip.len() {
@@ -367,7 +374,8 @@ fn unpack(archive: &Path, to: &Path, release: &Release, report: Report) -> Resul
         }
         let mut entry = zip.by_index(i).map_err(damaged)?;
         let name = entry.name().map_err(damaged)?.into_owned();
-        let path = safe_path(&name).ok_or_else(|| format!("В архиве опасное имя файла: {name}"))?;
+        let path = safe_path(&name)
+            .ok_or_else(|| phrase!("В архиве опасное имя файла: {name}", name = &name))?;
         if is_players(&path) {
             continue;
         }
@@ -385,13 +393,13 @@ fn unpack(archive: &Path, to: &Path, release: &Release, report: Report) -> Resul
         write(&mut entry).map_err(|e| explain(&e))?;
     }
     if !to.join(CATALOG).is_file() || file_version(&to.join(GAME)) != Some(release.version) {
-        return Err("В архиве не та версия игры. Попробуйте позже.".into());
+        return Err(Key("В архиве не та версия игры. Попробуйте позже.").into());
     }
     Ok(())
 }
 
 /// Меняет только то, что есть в архиве; остальное в папке игры остаётся.
-fn swap(dir: &Path) -> Result<(), String> {
+fn swap(dir: &Path) -> Result<(), Phrase> {
     let work = dir.join(WORK);
     let (new, old) = (work.join("new"), work.join("old"));
     let replace = || -> io::Result<()> {
@@ -417,7 +425,7 @@ fn swap(dir: &Path) -> Result<(), String> {
     })
 }
 
-fn rollback(dir: &Path) -> Result<(), String> {
+fn rollback(dir: &Path) -> Result<(), Phrase> {
     let work = dir.join(WORK);
     let old = work.join("old");
     if !old.exists() {
@@ -464,7 +472,7 @@ pub(crate) fn remove(path: &Path) -> io::Result<()> {
 
 /// Запущенный exe Windows переименовать даёт, а открыть на запись — нет: по этому и видно, что
 /// игра открыта. Лаунчер, который сам ставит обновление, себе не мешает: его exe отодвигают.
-fn check_closed(dir: &Path) -> Result<(), String> {
+fn check_closed(dir: &Path) -> Result<(), Phrase> {
     let own = std::env::current_exe().ok();
     for name in [GAME, LAUNCHER] {
         let path = dir.join(name);
@@ -480,7 +488,7 @@ fn check_closed(dir: &Path) -> Result<(), String> {
 }
 
 /// Второй загрузчик или лаунчер в той же папке ждёт. Файл-замок исчезает сам, даже если их убили.
-fn lock(dir: &Path) -> Result<File, String> {
+fn lock(dir: &Path) -> Result<File, Phrase> {
     const DELETE_ON_CLOSE: u32 = 0x0400_0000;
     OpenOptions::new()
         .write(true)
@@ -490,7 +498,7 @@ fn lock(dir: &Path) -> Result<File, String> {
         .custom_flags(DELETE_ON_CLOSE)
         .open(dir.join(".update.lock"))
         .map_err(|e| match e.raw_os_error() {
-            Some(SHARING_VIOLATION) => "Игра уже обновляется в другом окне. Подождите.".into(),
+            Some(SHARING_VIOLATION) => Key("Игра уже обновляется в другом окне. Подождите.").into(),
             _ => explain(&e),
         })
 }
@@ -506,16 +514,21 @@ fn holds_strange_files(dir: &Path) -> bool {
 }
 
 /// Ошибка диска простыми словами.
-pub(crate) fn explain(error: &io::Error) -> String {
+pub(crate) fn explain(error: &io::Error) -> Phrase {
     match error.kind() {
         _ if error.raw_os_error() == Some(SHARING_VIOLATION) => {
-            "Файлы игры заняты. Закройте игру и повторите.".into()
+            Key("Файлы игры заняты. Закройте игру и повторите.").into()
         }
-        io::ErrorKind::StorageFull => "На диске не хватает места.".into(),
-        io::ErrorKind::PermissionDenied => "Windows не даёт менять файлы игры. Закройте игру и \
-             её папку, а если не поможет — переложите её, например, на рабочий стол."
-            .into(),
-        _ => format!("Не получилось записать файлы игры: {error}"),
+        io::ErrorKind::StorageFull => Key("На диске не хватает места.").into(),
+        io::ErrorKind::PermissionDenied => {
+            Key("Windows не даёт менять файлы игры. Закройте игру и \
+             её папку, а если не поможет — переложите её, например, на рабочий стол.")
+            .into()
+        }
+        _ => phrase!(
+            "Не получилось записать файлы игры: {error}",
+            error = error.to_string()
+        ),
     }
 }
 

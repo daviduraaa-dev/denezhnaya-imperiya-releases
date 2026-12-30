@@ -1,8 +1,10 @@
 //! То, что умеет сама Windows: запрос по сети, sha256 и версия exe.
 #![allow(unsafe_code)]
 
+use di_lang::{Key, Lang, Phrase, phrase};
 use std::{ffi::c_void, io, os::windows::ffi::OsStrExt, path::Path, ptr};
 use windows_sys::Win32::{
+    Globalization::GetUserDefaultLocaleName,
     Networking::WinHttp::*,
     Security::Cryptography::*,
     Storage::FileSystem::{
@@ -47,7 +49,7 @@ impl Site {
 
     /// Открывает файл на сервере. Ошибка — готовый текст для игрока.
     /// `from` — сколько байт уже есть: сервер, который это умеет, пришлёт только остаток.
-    pub fn open(&self, file: &str, from: u64) -> Result<Response, String> {
+    pub fn open(&self, file: &str, from: u64) -> Result<Response, Phrase> {
         let agent = wide("loader");
         let host = wide(&self.host);
         let path = wide(&format!("{}/{file}", self.folder.trim_end_matches('/')));
@@ -112,26 +114,37 @@ impl Site {
                 }),
                 // Продолжать нечего: файл на сервере короче нашего куска.
                 416 if from > 0 => self.open(file, 0),
-                404 => Err("На сервере пока нет файлов игры.".into()),
-                _ => Err(format!("Сервер ответил ошибкой {status}.")),
+                404 => Err(Key("На сервере пока нет файлов игры.").into()),
+                _ => Err(phrase!("Сервер ответил ошибкой {status}.", status)),
             }
         }
     }
 }
 
-fn offline() -> String {
+/// Язык Windows.
+pub fn system_language() -> Lang {
+    let mut name = [0_u16; 85];
+    // SAFETY: длина буфера передана вместе с ним
+    let length = unsafe { GetUserDefaultLocaleName(name.as_mut_ptr(), name.len() as i32) };
+    let length = usize::try_from(length).unwrap_or_default().max(1) - 1;
+    Lang::from_system(&String::from_utf16_lossy(&name[..length]))
+}
+
+fn offline() -> Phrase {
     let error = io::Error::last_os_error();
     if error.raw_os_error() == Some(ERROR_WINHTTP_SECURE_FAILURE as i32) {
-        return "Защищённая связь с сервером не установилась. Проверьте дату и время на компьютере."
-            .into();
+        return Key(
+            "Защищённая связь с сервером не установилась. Проверьте дату и время на компьютере.",
+        )
+        .into();
     }
-    "Сервер не отвечает. Проверьте интернет.".into()
+    Key("Сервер не отвечает. Проверьте интернет.").into()
 }
 
 struct Handle(*mut c_void);
 
 impl Handle {
-    fn new(raw: *mut c_void) -> Result<Self, String> {
+    fn new(raw: *mut c_void) -> Result<Self, Phrase> {
         if raw.is_null() {
             Err(offline())
         } else {
@@ -187,6 +200,7 @@ impl Sha256 {
                 0,
             )
         };
+        // без перевода: паника
         assert_eq!(status, 0, "в Windows не нашёлся sha256");
         Self(hash)
     }

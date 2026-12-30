@@ -17,6 +17,7 @@ use di_core::{
     finance::px as cost,
 };
 use di_game::toon::surface::CityMaterials;
+use di_lang::tr;
 
 use super::{PlayerBuildings, simulation::Current};
 use crate::{
@@ -89,14 +90,14 @@ impl Content {
             let listings = &game.world.exchange.listings;
             quotes.extend(listings.iter().map(|(&stock, l)| {
                 let percent = (change(&l.history, l.price) * 1000.0).round() / 10.0 + 0.0;
-                (stock_name(game, stock), cost(l.price), percent)
+                (stock_name(game, stock), cost(l.price).to_string(), percent)
             }));
             quotes.sort_by(|a, b| a.0.cmp(&b.0));
         }
         let name = match (buildings.0.iter().find(neon), old) {
             (Some(b), _) => b.label.clone(),
             (None, Some(old)) => old.name.clone(),
-            (None, None) => game.company().name.clone(),
+            (None, None) => game.company().name.clone().to_string(),
         };
         Self { name, quotes }
     }
@@ -229,7 +230,13 @@ fn page(p: &mut ChildSpawnerCommands, content: &Content, font: &Handle<Font>) {
         });
     let shown = |percent: f64| {
         let color = if percent < 0.0 { DOWN } else { UP };
-        (format!("{percent:+.1}%").replace('-', "−"), color)
+        (
+            di_lang::percent(percent / 100.0, 1)
+                .plus()
+                .minus()
+                .to_string(),
+            color,
+        )
     };
     for (i, (name, price, percent)) in content.quotes.iter().take(BOARD_LINES).enumerate() {
         let height = BOARD.height() / (BOARD_LINES + 1) as f32;
@@ -247,7 +254,7 @@ fn page(p: &mut ChildSpawnerCommands, content: &Content, font: &Handle<Font>) {
         if i == 0 {
             let title = place(BOARD.min + Vec2::X * 36.0, Vec2::new(900.0, height));
             p.spawn(title)
-                .with_child(line("БИРЖА · котировки", 34.0, TITLE));
+                .with_child(line(&tr!("БИРЖА · котировки"), 34.0, TITLE));
         }
     }
     let mut quotes = content.quotes.iter().cycle();

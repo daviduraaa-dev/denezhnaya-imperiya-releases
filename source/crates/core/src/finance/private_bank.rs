@@ -16,6 +16,7 @@ use crate::economy::CityState;
 use crate::format::money;
 use crate::research::{Effects, Line};
 use crate::units::UnitKind;
+use di_lang::{Key, Phrase, num, phrase};
 
 /// В хранилище остаётся не меньше этой доли вкладов.
 pub const RESERVE: f64 = 0.1;
@@ -309,7 +310,7 @@ impl Company {
             if vault.run_day.is_none_or(|day| self.day - day >= MONTH) {
                 vault.run_day = Some(self.day);
                 self.credit.rating -= 10.0;
-                self.notify("Банк: Вкладчикам не хватило денег в хранилище банка: доплачено из компании, рейтинг −10".into());
+                self.notify(phrase!("Банк: Вкладчикам не хватило денег в хранилище банка: доплачено из компании, рейтинг −10"));
             }
         }
         self.buildings[index].vault = Some(vault);
@@ -317,8 +318,8 @@ impl Company {
 }
 
 /// Имя банка для вкладчиков и заёмщиков.
-fn bank_name(owner: &Company) -> String {
-    format!("Банк «{}»", owner.name)
+fn bank_name(owner: &Company) -> Phrase {
+    phrase!("Банк «{owner}»", owner = &owner.name)
 }
 
 /// Проверка ставки отдела и доли: число от 0 до предела.
@@ -327,21 +328,21 @@ fn within(value: f64, max: f64) -> bool {
 }
 
 impl Company {
-    fn vault_mut(&mut self, building: BuildingId) -> Result<&mut Vault, String> {
+    fn vault_mut(&mut self, building: BuildingId) -> Result<&mut Vault, Phrase> {
         let vault = self.building_mut(building).and_then(|b| b.vault.as_mut());
-        vault.map(AsMut::as_mut).ok_or("Это не банк".into())
+        vault.map(AsMut::as_mut).ok_or(phrase!("Это не банк"))
     }
 
     /// Ставка отдела банка, годовых.
     pub fn set_bank_rate(&mut self, at: UnitRef, rate: f64) -> Reply {
         let desk = self.unit_mut(at).filter(|u| u.kind.def().bank);
-        let desk = desk.ok_or("Ставку задают отделам банка")?;
+        let desk = desk.ok_or(Key("Ставку задают отделам банка"))?;
         if !within(rate, MAX_RATE) {
-            return Err("Ставка от 0 до 50%".into());
+            return Err(phrase!("Ставка от 0 до 50%"));
         }
         let rate = (rate * 10_000.0 + 0.5).floor() / 10_000.0;
         desk.rate = Some(rate);
-        Ok(format!("Ставка {:.2}%", rate * 100.0))
+        Ok(phrase!("Ставка {rate}%", rate = num(rate * 100.0, 2)))
     }
 
     /// Перевести деньги компании в хранилище банка; с минусом — из хранилища на счёт компании.
@@ -349,22 +350,25 @@ impl Company {
         let cash = self.cash;
         let vault = self.vault_mut(building)?;
         if !amount.is_finite() || amount == 0.0 || amount.abs() > 1e12 {
-            return Err("Неверная сумма".into());
+            return Err(phrase!("Неверная сумма"));
         }
         let amount = amount.floor();
         if amount > 0.0 && cash < amount {
-            return Err("Не хватает денег у компании".into());
+            return Err(phrase!("Не хватает денег у компании"));
         }
         if -amount > vault.free() {
             let free = money(vault.free());
-            return Err(format!("Можно вывести до {free} (резерв 10% вкладов)"));
+            return Err(phrase!(
+                "Можно вывести до {free} (резерв 10% вкладов)",
+                free
+            ));
         }
         vault.cash += amount;
         self.cash -= amount;
         Ok(if amount > 0.0 {
-            format!("В хранилище банка: {}", money(amount))
+            phrase!("В хранилище банка: {amount}", amount = money(amount))
         } else {
-            format!("Выведено в компанию: {}", money(-amount))
+            phrase!("Выведено в компанию: {amount}", amount = money(-amount))
         })
     }
 
@@ -372,11 +376,11 @@ impl Company {
     pub fn set_bank_share(&mut self, building: BuildingId, share: f64) -> Reply {
         let vault = self.vault_mut(building)?;
         if !within(share, MAX_SHARE) {
-            return Err("Доля от 0 до 50%".into());
+            return Err(phrase!("Доля от 0 до 50%"));
         }
         vault.share = share;
         let percent = (share * 100.0 + 0.5).floor();
-        Ok(format!("Для игроков: {percent}% хранилища"))
+        Ok(phrase!("Для игроков: {percent}% хранилища", percent))
     }
 
     /// Вечер владельца банка: платежи заёмщиков — в хранилище, долг перед страхованием — со счёта
@@ -398,9 +402,9 @@ impl Company {
         if owed > 0.0 {
             self.cash -= owed;
             self.credit.rating -= 10.0;
-            self.notify(format!(
-                "Банк: вклады игроков вернуло страхование — с компании {}, рейтинг −10",
-                money(owed)
+            self.notify(phrase!(
+                "Банк: вклады игроков вернуло страхование — с компании {owed}, рейтинг −10",
+                owed = money(owed)
             ));
         }
     }
@@ -422,12 +426,12 @@ impl World {
         &self,
         client: CompanyId,
         account: AccountId,
-        own: &str,
-    ) -> Result<(Partner, Option<f64>, Option<f64>), String> {
+        own: Key,
+    ) -> Result<(Partner, Option<f64>, Option<f64>), Phrase> {
         let owner = self.companies.get(account.owner.index());
         let building = owner.and_then(|o| Some((o, o.building(account.building)?)));
         let open = building.filter(|(_, b)| b.vault.is_some() && !b.stored);
-        let (owner, building) = open.ok_or("Банк не найден")?;
+        let (owner, building) = open.ok_or(Key("Банк не найден"))?;
         if account.owner == client {
             return Err(own.into());
         }
@@ -440,23 +444,24 @@ impl World {
 
     /// Вклад до востребования в частном банке другой компании.
     pub fn deposit_in_bank(&mut self, client: CompanyId, account: AccountId, amount: f64) -> Reply {
-        let own = "В свой банк вклад не положить";
+        let own = Key("В свой банк вклад не положить");
         let (partner, rate, _) = self.partner(client, account, own)?;
-        let rate = rate.ok_or("Банк не принимает вклады")?;
-        let min = || format!("Вклад от {}", money(MIN_AMOUNT));
+        let rate = rate.ok_or(Key("Банк не принимает вклады"))?;
+        let min = || phrase!("Вклад от {min_amount}", min_amount = money(MIN_AMOUNT));
         let amount = whole_amount(amount).ok_or_else(min)?;
         let company = &mut self.companies[client.index()];
         if company.cash < amount {
-            return Err("Не хватает денег".into());
+            return Err(phrase!("Не хватает денег"));
         }
         company.credit.check_deposit()?;
         company.cash -= amount;
         let id = company.credit.new_id();
         let percent = rate * 100.0;
-        let text = format!(
-            "Вклад в «{}»: {} под {percent:.1}%",
-            partner.name,
-            money(amount)
+        let text = phrase!(
+            "Вклад в «{partner}»: {amount} под {percent}%",
+            partner = &partner.name,
+            amount = money(amount),
+            percent = num(percent, 1)
         );
         company.credit.deposits.push(Deposit {
             id,
@@ -484,21 +489,24 @@ impl World {
         amount: f64,
         months: u32,
     ) -> Reply {
-        let own = "У своего банка кредит не взять";
+        let own = Key("У своего банка кредит не взять");
         let (partner, _, rate) = self.partner(client, account, own)?;
-        let rate = rate.ok_or("Банк не выдаёт кредиты")?;
+        let rate = rate.ok_or(Key("Банк не выдаёт кредиты"))?;
         let amount = loan_amount(amount)?;
         // в исходной игре деньги банка списывались до этих проверок и при отказе пропадали
         let credit = &self.companies[client.index()].credit;
         credit.check_loan(LoanKind::Business, months, 10.0)?;
         let limit = credit.loan_limit(self.net_worth(client), 1.0, 10.0);
         if amount > limit {
-            return Err(format!("Ваш кредитный лимит: {}", money(limit)));
+            return Err(phrase!(
+                "Ваш кредитный лимит: {limit}",
+                limit = money(limit)
+            ));
         }
         let id = credit.next_id;
-        let vault = self.vault(account).ok_or("Банк не найден")?;
+        let vault = self.vault(account).ok_or(Key("Банк не найден"))?;
         if vault.liquidity < amount {
-            return Err("У банка нет столько свободных денег".into());
+            return Err(phrase!("У банка нет столько свободных денег"));
         }
         vault.liquidity -= amount;
         vault.client_loans.push(ClientEntry { client, id, amount });
@@ -529,12 +537,18 @@ impl World {
         }
         let back = paid + insured;
         self.companies[client.index()].cash += back;
-        let mut text = format!("Вклад закрыт: {}", money(back));
+        let mut text = phrase!("Вклад закрыт: {sum}", sum = money(back));
         if insured > 0.0 {
-            text += &format!(" (из них {} — страхование вкладов)", money(insured));
+            text = text.then(phrase!(
+                " (из них {insured} — страхование вкладов)",
+                insured = money(insured)
+            ));
         }
         if back < amount - 0.5 {
-            text += &format!(". Не застраховано и потеряно: {}", money(amount - back));
+            text = text.then(phrase!(
+                ". Не застраховано и потеряно: {lost}",
+                lost = money(amount - back)
+            ));
         }
         Ok(text)
     }

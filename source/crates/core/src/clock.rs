@@ -1,6 +1,7 @@
 //! Часы симуляции. Время измеряется в реальных секундах, один шаг всегда равен одному дню.
 
 use crate::config::TICK_SECONDS;
+use di_lang::{Phrase, phrase};
 use std::time::Duration;
 
 #[derive(
@@ -144,11 +145,11 @@ impl Clock {
         }
     }
 
-    pub fn select(&mut self, speed: Speed) -> Result<(), String> {
+    pub fn select(&mut self, speed: Speed) -> Result<(), Phrase> {
         if !self.pace.allows(speed) && speed != self.pace.selected {
-            return Err(format!(
-                "При текущей нагрузке доступно до ×{}",
-                self.pace.limit.factor()
+            return Err(phrase!(
+                "При текущей нагрузке доступно до ×{factor}",
+                factor = self.pace.limit.factor()
             ));
         }
         self.force(speed);

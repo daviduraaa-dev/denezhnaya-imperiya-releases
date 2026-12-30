@@ -1,6 +1,7 @@
 //! Надписи над фирмами, рудой и зданиями игрока. В Roblox это были таблички в мире; здесь — текст
 //! интерфейса, который следует за точкой мира и уменьшается с расстоянием.
 
+use crate::widgets::said;
 use bevy::prelude::*;
 
 use super::{
@@ -135,7 +136,7 @@ fn spawn(
         let [r, g, b] = sign.color;
         commands.spawn((
             SignLabel(sign.clone()),
-            Text::new(&sign.text),
+            said(sign.text.clone()),
             TextFont::from_font_size(FONT).with_font(bold.clone()),
             TextColor(Color::srgb_u8(r, g, b)),
             TextShadow {

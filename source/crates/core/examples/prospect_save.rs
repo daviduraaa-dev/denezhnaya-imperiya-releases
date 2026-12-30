@@ -50,7 +50,7 @@ fn main() {
         let mut plots = (0..country.city(CityId(0)).plot_count()).map(PlotId);
         assert!(plots.any(|plot| run(academy(plot)).is_ok()));
         let there = run(Command::Teleport { city, x, z }).is_ok();
-        let lucky = there && run(Command::Prospect).is_ok_and(|t| t.starts_with("Найдено"));
+        let lucky = there && run(Command::Prospect).is_ok_and(|t| t.ru().starts_with("Найдено"));
         if lucky {
             game.apply(&country, Command::Teleport { city, x, z }, Duration::ZERO)
                 .unwrap();

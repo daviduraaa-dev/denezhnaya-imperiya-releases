@@ -9,6 +9,7 @@ use crate::country::{CityId, Country, Decor, PlotId, Site};
 use crate::format::money;
 use crate::products::Product;
 use crate::rounding::round2;
+use di_lang::{Phrase, phrase};
 
 /// Клетки одного города не дальше `radius` друг от друга по каждой оси.
 pub fn near(country: &Country, a: PlotId, b: PlotId, radius: u32) -> bool {
@@ -136,7 +137,7 @@ pub fn materials_plan(
 
 impl MaterialsPlan {
     /// Подпись для кнопки: какая доля материалов своя и на сколько докупить.
-    pub fn note(&self) -> String {
+    pub fn note(&self) -> Phrase {
         let value = |amount: fn(&MaterialNeed) -> f64| -> f64 {
             let materials = self.materials.iter();
             materials
@@ -144,10 +145,10 @@ impl MaterialsPlan {
                 .sum()
         };
         let share = value(|m| m.own) / value(|m| m.need);
-        format!(
-            "стройматериалы: своих {}%, докупить на {}",
-            (share * 100.0).floor(),
-            money(self.cost)
+        phrase!(
+            "стройматериалы: своих {share}%, докупить на {cost}",
+            share = (share * 100.0).floor(),
+            cost = money(self.cost)
         )
     }
 

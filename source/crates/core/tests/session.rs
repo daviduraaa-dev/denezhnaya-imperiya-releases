@@ -95,7 +95,12 @@ fn collateral_and_depleted_deposits_survive_rebuilding() {
     )
     .unwrap();
     for cmd in [Command::Demolish(FIRST), Command::SellBuilding(FIRST)] {
-        assert!(g.apply(&MAP, cmd, START).unwrap_err().contains("залоге"));
+        assert!(
+            g.apply(&MAP, cmd, START)
+                .unwrap_err()
+                .ru()
+                .contains("залоге")
+        );
     }
     let plot = MAP
         .city_ids()
@@ -137,8 +142,8 @@ fn prospecting_needs_a_standing_life_academy() {
             .unwrap();
         g.apply(&MAP, Command::Prospect, clock)
     };
-    let refused = |g: &mut Game, reply: Result<String, String>| {
-        assert!(reply.unwrap_err().contains("Академия наук о жизни"));
+    let refused = |g: &mut Game, reply: Result<Phrase, Phrase>| {
+        assert!(reply.unwrap_err().ru().contains("Академия наук о жизни"));
         assert_eq!(g.company().energy, 100.0);
     };
     let build = |g: &mut Game, key: &str| {
@@ -304,7 +309,7 @@ fn a_new_level_is_announced_with_the_reply() {
     let text = g
         .apply(&MAP, Command::Train(Stat::Strength), START)
         .unwrap();
-    assert!(text.ends_with("новый уровень 2!"), "{text}");
+    assert!(text.ru().ends_with("новый уровень 2!"), "{text}");
 }
 
 #[test]
@@ -528,12 +533,15 @@ fn looks_are_worn_removed_and_saved() {
     for &building in Building::ALL {
         for skin in Skin::all_for(building) {
             let (reply, g) = run(Command::Wear(Some(building), Some(skin)));
-            assert_eq!(reply.unwrap(), format!("Надето: {}", skin.name()));
+            assert_eq!(reply.unwrap().ru(), format!("Надето: {}", skin.name().ru()));
             assert_eq!(look(&g, building).skin, Some(skin));
         }
         for &decor in Decor::ALL {
             let (reply, g) = run(Command::Decorate(Some(building), Some(decor)));
-            assert_eq!(reply.unwrap(), format!("Надето: {}", decor.def().name));
+            assert_eq!(
+                reply.unwrap().ru(),
+                format!("Надето: {}", decor.def().name.ru())
+            );
             assert_eq!(look(&g, building).decor, Some(decor));
         }
     }
@@ -585,7 +593,7 @@ fn property_sales_and_floors_only_spend_on_success() {
     let before = g.clone();
     for cmd in [Command::SellUnits(FIRST, 1), Command::SellBuilding(FIRST)] {
         let refusal = g.apply(&MAP, cmd, START).unwrap_err();
-        assert!(refusal.starts_with("Нет покупателя"), "{refusal}");
+        assert!(refusal.ru().starts_with("Нет покупателя"), "{refusal}");
         assert!(g == before);
     }
     births(&mut g, (0.02, 0.0));
@@ -640,12 +648,15 @@ fn driving_checks_the_receiver_before_paying_once() {
     // город получателя и улица обязательны
     g.apply(&MAP, Command::Travel(CityId(1)), START).unwrap();
     let refused = g.apply(&MAP, Command::Drive(1), START).unwrap_err();
-    assert!(refused.contains(&MAP.city(city).name));
+    assert!(refused.ru().contains(&MAP.city(city).name.ru()));
     g.apply(&MAP, Command::Enter(FIRST), START).unwrap();
     assert!(g.apply(&MAP, Command::Drive(1), START).is_err());
     g.apply(&MAP, Command::Travel(city), START).unwrap();
     let text = g.apply(&MAP, Command::Drive(1), START).unwrap();
-    assert!(text.contains("Сыр") && text.contains("×10"), "{text}");
+    assert!(
+        text.ru().contains("Сыр") && text.ru().contains("×10"),
+        "{text}"
+    );
     assert!(g.apply(&MAP, Command::Drive(1), START).is_err());
     assert!(g.apply(&MAP, Command::Enter(FIRST), START).is_err());
     assert!(g.apply(&MAP, Command::FinishDrive(1), START).is_err());
@@ -664,7 +675,7 @@ fn driving_checks_the_receiver_before_paying_once() {
     g.location = command::Location::Street { city, x, z };
     let late = START + Duration::from_secs(601);
     let text = g.apply(&MAP, Command::FinishDrive(1), late).unwrap();
-    assert!(text.contains("отменена") && g.driven().is_none());
+    assert!(text.ru().contains("отменена") && g.driven().is_none());
     assert_eq!((g.company().cash, g.company().shipments.len()), (before, 1));
 
     g.apply(&MAP, Command::Drive(1), START).unwrap();
@@ -677,7 +688,7 @@ fn driving_checks_the_receiver_before_paying_once() {
     assert!(loaded.driven().is_none() && loaded.company().shipments.len() == 1);
     std::fs::remove_dir_all(&dir).unwrap();
     let text = g.apply(&MAP, Command::FinishDrive(1), START).unwrap();
-    assert!(text.contains("Премия за доставку: $375"), "{text}");
+    assert!(text.ru().contains("Премия за доставку: $375"), "{text}");
     assert!(g.company().cash > before);
     assert_eq!(
         g.company().unit(to).unwrap().stock.amount(Product::Cheese),
@@ -699,7 +710,7 @@ fn carriers_are_chosen_with_a_reason_for_every_refusal() {
         |g: &mut Game, at, id| g.apply(&MAP, Command::Unit(at, UnitAction::Carrier(id)), START);
     let last = MAP.city(city).hauliers.last().unwrap();
     let text = pick(&mut g, purchase, last.haulier.id).unwrap();
-    assert!(text.contains(&last.name), "{text}");
+    assert!(text.ru().contains(&last.name.ru()), "{text}");
     assert_eq!(
         g.company().unit(purchase).unwrap().carrier,
         Some(last.haulier.id)
@@ -717,7 +728,7 @@ fn carriers_are_chosen_with_a_reason_for_every_refusal() {
         (purchase, other, "не работает"),
     ] {
         let refused = pick(&mut g, at, id).unwrap_err();
-        assert!(refused.contains(words), "{refused}");
+        assert!(refused.ru().contains(words), "{refused}");
         assert!(g == before);
     }
 }

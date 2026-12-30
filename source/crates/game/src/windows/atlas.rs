@@ -11,6 +11,7 @@ use di_core::{
     CityId,
     country::{Profile, Tier, coast_z},
 };
+use di_lang::Lang;
 
 use super::{Action, Kind, Windows, cities, city_of_character};
 use crate::city::{GameCountry, simulation::Current};
@@ -119,7 +120,7 @@ fn place(x: f64, z: f64) -> Vec2 {
 }
 
 /// Что нарисовано: города, выбранный, свой, города со зданиями, масштаб.
-type Drawn = (Vec<CityId>, Option<CityId>, CityId, Vec<bool>, f32);
+type Drawn = (Vec<CityId>, Option<CityId>, CityId, Vec<bool>, f32, Lang);
 
 /// Подписан ли город: чем ближе карта, тем меньшие города подписаны.
 fn named(tier: Tier, zoom: f32) -> bool {
@@ -163,14 +164,15 @@ fn draw(
     let here = city_of_character(game, country);
     let own = cities::buildings(country, game);
     let own = own.into_iter().map(|n| n > 0).collect();
-    let next: Drawn = (shown, windows.cities.selected, here, own, zoom);
+    let lang = di_lang::current();
+    let next: Drawn = (shown, windows.cities.selected, here, own, zoom, lang);
     if drawn.as_ref() == Some(&next) {
         for mut node in &mut sheets {
             (node.left, node.top) = (px(corner.x), px(corner.y));
         }
         return;
     }
-    let (shown, selected, _, own, _) = &next;
+    let (shown, selected, _, own, ..) = &next;
     commands.entity(root).despawn_children();
     commands.entity(root).with_children(|p| {
         p.spawn((

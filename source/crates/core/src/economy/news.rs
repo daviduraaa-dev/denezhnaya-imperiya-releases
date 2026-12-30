@@ -7,6 +7,7 @@ use crate::country::{CityId, Country};
 use crate::products::Product;
 use crate::research::{Line, Studied};
 use crate::units::UnitKind;
+use di_lang::{Phrase, phrase};
 
 /// Сколько последних мировых и региональных новостей хранится.
 pub const MAX_WORLD: usize = 60;
@@ -28,7 +29,7 @@ pub struct NewsItem {
     /// День мира.
     pub day: u32,
     pub city: Option<CityId>,
-    pub text: String,
+    pub text: Phrase,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq)]
@@ -60,7 +61,7 @@ fn tally<K: PartialEq>(list: &mut Vec<(K, f64)>, key: K, n: f64) {
 }
 
 impl News {
-    pub fn add(&mut self, scope: Scope, day: u32, city: Option<CityId>, text: String) {
+    pub fn add(&mut self, scope: Scope, day: u32, city: Option<CityId>, text: Phrase) {
         let (list, max) = match scope {
             Scope::World => (&mut self.world, MAX_WORLD),
             Scope::Region => (&mut self.region, MAX_REGION),
@@ -72,16 +73,21 @@ impl News {
     }
 
     /// Новый этап исследований: первый в стране — мировая новость.
-    pub fn technology(&mut self, day: u32, company: &str, line: Line, stage: u32) {
+    pub fn technology(&mut self, day: u32, company: &Phrase, line: Line, stage: u32) {
         let (what, name) = (line.stage_name(stage), line.def().name);
-        let (scope, how) = if stage > self.firsts.get(line) {
+        if stage > self.firsts.get(line) {
             self.firsts.set(line, stage);
-            (Scope::World, "первым в стране освоил")
+            let text = phrase!(
+                "«{company}» первым в стране освоил «{what}» ({name}).",
+                company,
+                what,
+                name
+            );
+            self.add(Scope::World, day, None, text);
         } else {
-            (Scope::Region, "освоил")
-        };
-        let text = format!("«{company}» {how} «{what}» ({name}).");
-        self.add(scope, day, None, text);
+            let text = phrase!("«{company}» освоил «{what}» ({name}).", company, what, name);
+            self.add(Scope::Region, day, None, text);
+        }
     }
 
     /// Крупные продавцы: доля рынка страны и лидерство в городах по продажам за сегодня.
@@ -122,7 +128,12 @@ impl News {
                     None => fame.country.push((product, level)),
                 }
                 let (what, percent) = (product.def().name, (share * 100.0).floor());
-                let text = format!("«{name}» продаёт {percent}% всего товара «{what}» в стране.");
+                let text = phrase!(
+                    "«{name}» продаёт {percent}% всего товара «{what}» в стране.",
+                    name,
+                    percent,
+                    what
+                );
                 self.add(Scope::World, day, None, text);
             }
         }
@@ -133,8 +144,13 @@ impl News {
                 fame.cities.push((product, city));
                 let (what, place) = (product.def().name, &country.city(city).name);
                 let percent = (n / demand * 100.0).floor();
-                let text =
-                    format!("«{name}» — лидер рынка «{what}» в «{place}»: {percent}% покупок.");
+                let text = phrase!(
+                    "«{name}» — лидер рынка «{what}» в «{place}»: {percent}% покупок.",
+                    name,
+                    what,
+                    place,
+                    percent
+                );
                 self.add(Scope::Region, day, Some(city), text);
             }
         }

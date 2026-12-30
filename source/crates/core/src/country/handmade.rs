@@ -1,4 +1,6 @@
 //! Четыре города, составленные вручную, с их месторождениями и NPC-фирмами.
+//!
+//! Перевод: все строки этого файла — ключи.
 
 use super::{
     City, CityClimate, CityId, Deposit, District, Firm, Mountain, Offer, Profile, Shelf, Tier,
@@ -9,10 +11,11 @@ use crate::buildings::{
     Zone,
 };
 use crate::products::Product::{self, *};
+use di_lang::{Key, Phrase, phrase};
 
 const fn district(name: &'static str, zone: Zone, x: f64, z: f64, weight: f64) -> District {
     District {
-        name,
+        name: Key(name),
         zone,
         x,
         z,
@@ -54,7 +57,7 @@ fn deposit(
 /// Магазин. Полка: товар, цена, качество, бренд.
 fn retail(
     key: &str,
-    name: &str,
+    name: &'static str,
     city: u16,
     zone: Zone,
     kind: Building,
@@ -68,7 +71,7 @@ fn retail(
     };
     Firm {
         key: key.into(),
-        name: name.into(),
+        name: Phrase::proper(name),
         city: city_no(city),
         zone,
         kind,
@@ -80,7 +83,7 @@ fn retail(
 /// Оптовик. Предложение: товар, цена, качество, партия в день.
 fn wholesale(
     key: &str,
-    name: &str,
+    name: &'static str,
     city: u16,
     zone: Zone,
     kind: Building,
@@ -94,7 +97,7 @@ fn wholesale(
     };
     Firm {
         key: key.into(),
-        name: name.into(),
+        name: Phrase::proper(name),
         city: city_no(city),
         zone,
         kind,
@@ -107,8 +110,8 @@ pub(super) fn cities() -> Vec<City> {
     vec![
         City {
             key: "capital".into(),
-            name: "Столица".into(),
-            desc: "Огромный богатый город: дорогая земля, высокий спрос на роскошь.".into(),
+            name: Phrase::proper("Столица##город"),
+            desc: phrase!("Огромный богатый город: дорогая земля, высокий спрос на роскошь."),
             profile: Profile::Business,
             tier: Tier::Metropolis,
             size: 50,
@@ -167,8 +170,8 @@ pub(super) fn cities() -> Vec<City> {
         },
         City {
             key: "prom".into(),
-            name: "Промград".into(),
-            desc: "Промышленный город у гор: дешёвая промзона, рядом руда и уголь.".into(),
+            name: Phrase::proper("Промград##город"),
+            desc: phrase!("Промышленный город у гор: дешёвая промзона, рядом руда и уголь."),
             profile: Profile::Industrial,
             tier: Tier::BigCity,
             size: 44,
@@ -224,8 +227,8 @@ pub(super) fn cities() -> Vec<City> {
         },
         City {
             key: "river".into(),
-            name: "Речной".into(),
-            desc: "Тихий город на реке: плодородные земли, леса и мало конкурентов.".into(),
+            name: Phrase::proper("Речной##город"),
+            desc: phrase!("Тихий город на реке: плодородные земли, леса и мало конкурентов."),
             profile: Profile::Agro,
             tier: Tier::City,
             size: 36,
@@ -276,8 +279,8 @@ pub(super) fn cities() -> Vec<City> {
         },
         City {
             key: "port".into(),
-            name: "Портовый".into(),
-            desc: "Тёплый морской порт: импорт отсюда дешевле всего, есть побережье.".into(),
+            name: Phrase::proper("Портовый##город"),
+            desc: phrase!("Тёплый морской порт: импорт отсюда дешевле всего, есть побережье."),
             profile: Profile::Port,
             tier: Tier::BigCity,
             size: 44,

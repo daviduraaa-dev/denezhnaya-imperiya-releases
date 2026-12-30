@@ -2,6 +2,7 @@
 //! Кнопки настоящие, поэтому работают Tab, Enter, пробел и программы чтения с экрана.
 #![allow(unsafe_code)]
 
+use di_lang::{Key, Phrase, tr};
 use di_loader::sys::wide;
 use std::{
     mem, ptr,
@@ -28,13 +29,13 @@ pub enum Action {
     Play,
 }
 
-type Button = (&'static str, Action);
+type Button = (Key, Action);
 
 /// Всё, что сейчас видно в окне.
 #[derive(Default)]
 pub struct View {
-    pub title: String,
-    pub text: String,
+    pub title: Phrase,
+    pub text: Phrase,
     pub progress: Option<f32>,
     pub failed: bool,
     pub main: Option<Button>,
@@ -42,8 +43,8 @@ pub struct View {
 }
 
 static VIEW: Mutex<View> = Mutex::new(View {
-    title: String::new(),
-    text: String::new(),
+    title: Phrase::EMPTY,
+    text: Phrase::EMPTY,
     progress: None,
     failed: false,
     main: None,
@@ -143,7 +144,7 @@ pub fn run(work: fn(Action)) {
         let window = CreateWindowExW(
             0,
             class.as_ptr(),
-            wide("Денежная империя").as_ptr(),
+            wide(&tr!("Денежная империя")).as_ptr(),
             style,
             (GetSystemMetrics(SM_CXSCREEN) - width) / 2,
             (GetSystemMetrics(SM_CYSCREEN) - height) / 2,
@@ -288,7 +289,7 @@ unsafe fn refresh(window: HWND) {
         let view = state();
         let caption = match view.progress {
             Some(done) => format!("{:.0} % · {}", done * 100., view.title),
-            None => format!("Денежная империя · {}", view.title),
+            None => tr!("Денежная империя · {title}", title = &view.title),
         };
         (caption, [(MAIN, view.main), (SECOND, view.second)])
     };
@@ -298,7 +299,7 @@ unsafe fn refresh(window: HWND) {
         for (id, button) in buttons {
             let item = GetDlgItem(window, id);
             if let Some((name, _)) = button {
-                SetWindowTextW(item, wide(name).as_ptr());
+                SetWindowTextW(item, wide(&name.to_string()).as_ptr());
                 ShowWindow(item, SW_SHOWNA);
                 InvalidateRect(item, ptr::null(), 0);
             } else {
@@ -342,7 +343,7 @@ unsafe fn paint(window: HWND) {
         let wrap = DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX | DT_END_ELLIPSIS;
         text(
             dc,
-            "Денежная империя",
+            &tr!("Денежная империя"),
             [LEFT, 38, width, 60],
             42,
             GOLD,
@@ -352,14 +353,22 @@ unsafe fn paint(window: HWND) {
         let color = if view.failed { ALARM } else { IVORY };
         text(
             dc,
-            &view.title,
+            &view.title.to_string(),
             [LEFT, 150, width, 44],
             28,
             color,
             wrap,
             dpi,
         );
-        text(dc, &view.text, [LEFT, 200, 470, 130], 18, DIM, wrap, dpi);
+        text(
+            dc,
+            &view.text.to_string(),
+            [LEFT, 200, 470, 130],
+            18,
+            DIM,
+            wrap,
+            dpi,
+        );
         drop(view);
 
         BitBlt(screen, 0, 0, client.right, client.bottom, dc, 0, 0, SRCCOPY);

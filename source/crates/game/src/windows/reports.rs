@@ -8,13 +8,14 @@ use std::{collections::BTreeMap, sync::Arc};
 use bevy::color::Color;
 use di_core::{
     Building, BuildingId, CityId, CompanyId, Country, Game, Industry, Product,
-    format::{date, money},
     journal::{Day, Goods, Place},
 };
+use di_lang::{Key, Num, pieces, tr};
 
 use super::{Action, Contents, Item, Line};
 use crate::graph::{BLUE, Graph, ORANGE, Series, TEAL};
 use crate::lines::{GREEN, PINK, Tone};
+use crate::lines::{date, money};
 use crate::stickers::Sticker;
 use crate::widgets::{GOLD, LIGHT};
 
@@ -342,7 +343,7 @@ pub fn makers(
             continue;
         }
         let mut maker = Maker {
-            name: company.name.clone(),
+            name: company.name.clone().to_string(),
             player,
             mined: 0.0,
             made: 0.0,
@@ -375,9 +376,16 @@ pub fn makers(
         }
         let mut maker = Maker {
             // город выбран или уже есть в названии фирмы
-            name: match &country.city(firm.city).name {
-                name if city.is_some() || firm.name.contains(name.as_str()) => firm.name.clone(),
-                name => format!("{} · {name}", firm.name),
+            name: {
+                let (place, name) = (
+                    country.city(firm.city).name.to_string(),
+                    firm.name.to_string(),
+                );
+                if city.is_some() || name.contains(&place) {
+                    name
+                } else {
+                    format!("{name} · {place}")
+                }
             },
             player: false,
             mined: 0.0,
@@ -439,8 +447,8 @@ fn sign(x: f64) -> Color {
     if x < 0.0 { PINK } else { GREEN }
 }
 
-fn count(n: f64) -> String {
-    money(n).replace('$', "")
+fn count(n: f64) -> Num {
+    pieces(n)
 }
 
 fn product_sticker(product: Product) -> Sticker {
@@ -477,9 +485,8 @@ fn building_sticker(kind: Building) -> Sticker {
 fn title(b: &Business) -> String {
     let goods = b.main.map(|p| format!(" · {}", p.def().name));
     format!(
-        "{} №{}{}",
-        b.kind.def().name,
-        b.id.0,
+        "{}{}",
+        super::numbered(b.kind, b.id),
         goods.unwrap_or_default()
     )
 }
@@ -507,10 +514,10 @@ pub fn contents(country: &Country, game: &Game, state: &State) -> Contents {
 }
 
 fn head(country: &Country, game: &Game, state: &State) -> Vec<Line> {
-    let tab = |name: &str, tab| button(name, Deed::Tab(tab), Tone::chosen(state.tab == tab));
+    let tab = |name: String, tab| button(name, Deed::Tab(tab), Tone::chosen(state.tab == tab));
     let days = |n: usize| {
         button(
-            format!("{n} дней"),
+            tr!("{n} дней", n),
             Deed::Days(n),
             Tone::chosen(state.days == n),
         )
@@ -521,25 +528,26 @@ fn head(country: &Country, game: &Game, state: &State) -> Vec<Line> {
     let next = own
         .into_iter()
         .find(|&c| state.city.is_none_or(|now| c > now));
-    let name = state
-        .city
-        .map_or("все", |id| country.city(id).name.as_str());
+    let name = state.city.map_or(tr!("все##города"), |id| {
+        country.city(id).name.to_string()
+    });
     let city = button(
-        format!("Город: {name}  ›"),
+        tr!("Город: {city}  ›", city = name),
         Deed::City(next),
         Tone::chosen(state.city.is_some()),
     );
     vec![
         Line::Row(vec![
-            tab("Прибыль", Tab::Profit),
-            tab("Предприятия", Tab::Places),
-            tab("Товары", Tab::Goods),
+            tab(tr!("Прибыль"), Tab::Profit),
+            tab(tr!("Предприятия"), Tab::Places),
+            tab(tr!("Товары"), Tab::Goods),
         ]),
         Line::Row(vec![days(7), days(30), days(90), city]),
     ]
 }
 
-const NO_DATA: &str = "По дням данных ещё нет: сводка пополняется в конце каждого игрового дня.";
+const NO_DATA: Key =
+    Key("По дням данных ещё нет: сводка пополняется в конце каждого игрового дня.");
 
 fn profit(view: &View, state: &State, out: &mut Vec<Line>) {
     if view.days.is_empty() {
@@ -548,49 +556,40 @@ fn profit(view: &View, state: &State, out: &mut Vec<Line>) {
         let mut total = Flow::default();
         view.days.iter().for_each(|d| total.add(view.flow(d)));
         let (n, profit) = (view.days.len(), total.profit());
-        let name = if profit < 0.0 {
-            "Убыток"
+        let (sum, daily) = if profit < 0.0 {
+            (tr!("Убыток · дней: {n}", n), tr!("Убыток в день в среднем"))
         } else {
-            "Прибыль"
+            (
+                tr!("Прибыль · дней: {n}", n),
+                tr!("Прибыль в день в среднем"),
+            )
         };
         out.push(Line::Tiles(vec![
-            (money(total.revenue), format!("Доходы · дней: {n}"), GOLD),
-            (money(total.cost), format!("Расходы · дней: {n}"), LIGHT),
-            (
-                money(profit.abs()),
-                format!("{name} · дней: {n}"),
-                sign(profit),
-            ),
-            (
-                money(profit.abs() / n as f64),
-                format!("{name} в день в среднем"),
-                sign(profit),
-            ),
+            (money(total.revenue), tr!("Доходы · дней: {n}", n), GOLD),
+            (money(total.cost), tr!("Расходы · дней: {n}", n), LIGHT),
+            (money(profit.abs()), sum, sign(profit)),
+            (money(profit.abs() / n as f64), daily, sign(profit)),
         ]));
         let invested: f64 = view.days.iter().map(|d| d.invested).sum();
         if state.city.is_some() {
             out.push(Line::Note(
-                "Только работа предприятий города, без стройки, кредитов и биржи. Товар между своими зданиями — по оптовой цене.".into(),
+                tr!("Только работа предприятий города, без стройки, кредитов и биржи. Товар между своими зданиями — по оптовой цене."),
             ));
         } else if invested > 0.0 {
-            out.push(Line::Note(format!(
-                "Из расходов {} — стройка, отделы, обучение и разведка. Без них итог {}.",
-                money(invested),
-                money(profit + invested)
-            )));
+            out.push(Line::Note(tr!("Из расходов {invested} — стройка, отделы, обучение и разведка. Без них итог {total}.", invested = money(invested), total = money(profit + invested))));
         }
-        out.push(Line::Heading("Доходы и расходы".into()));
+        out.push(Line::Heading(tr!("Доходы и расходы")));
         out.push(Line::Graph(Graph {
             series: vec![
-                series("доходы", BLUE, view.values(|d| view.flow(d).revenue)),
-                series("расходы", ORANGE, view.values(|d| view.flow(d).cost)),
+                series(tr!("доходы"), BLUE, view.values(|d| view.flow(d).revenue)),
+                series(tr!("расходы"), ORANGE, view.values(|d| view.flow(d).cost)),
             ],
             dates: view.dates(),
             money: true,
             height: 118.0,
             top: 0.0,
         }));
-        out.push(Line::Heading("Прибыль и убыток".into()));
+        out.push(Line::Heading(tr!("Прибыль и убыток")));
         out.push(profit_graph(view, 92.0, |d| view.flow(d).profit()));
     }
     if state.city.is_none() {
@@ -598,7 +597,7 @@ fn profit(view: &View, state: &State, out: &mut Vec<Line>) {
     }
 }
 
-fn series(name: &'static str, color: Color, values: Vec<f64>) -> Series {
+fn series(name: String, color: Color, values: Vec<f64>) -> Series {
     Series {
         name,
         color: Some(color),
@@ -609,7 +608,7 @@ fn series(name: &'static str, color: Color, values: Vec<f64>) -> Series {
 fn profit_graph<'a>(view: &View<'a>, height: f32, of: impl Fn(&'a Day) -> f64) -> Line {
     Line::Graph(Graph {
         series: vec![Series {
-            name: "прибыль",
+            name: tr!("прибыль"),
             color: None,
             values: view.values(of),
         }],
@@ -634,7 +633,7 @@ fn months(game: &Game, out: &mut Vec<Line>) {
             if profit < 0.0 { PINK } else { Color::WHITE },
         )
     };
-    out.push(Line::Heading("По месяцам".into()));
+    out.push(Line::Heading(tr!("По месяцам")));
     let name = |m: &di_core::company::Month| {
         let ago = c.day.saturating_sub(m.day) + 1;
         date(game.world.cities.day.saturating_sub(ago))[3..].to_owned()
@@ -645,17 +644,17 @@ fn months(game: &Game, out: &mut Vec<Line>) {
         .iter()
         .max_by(|a, b| profit(a).total_cmp(&profit(b)));
     if let Some(best) = best {
-        out.push(Line::Text(format!(
-            "За {} мес. — {}. Лучший — {}: {}.",
-            c.months.len(),
-            money(c.months.iter().map(|m| profit(&m)).sum()),
-            name(best),
-            money(profit(&best))
+        out.push(Line::Text(tr!(
+            "За {count} мес. — {sum}. Лучший — {month}: {best}.",
+            count = c.months.len(),
+            sum = money(c.months.iter().map(|m| profit(&m)).sum()),
+            month = name(best),
+            best = money(profit(&best))
         )));
     }
-    let names = ["Месяц", "Доходы", "Расходы", "Прибыль"].map(String::from);
+    let names = [tr!("Месяц"), tr!("Доходы"), tr!("Расходы"), tr!("Прибыль")].map(String::from);
     out.push(Line::Cells(names.into(), &MONTHS, LIGHT));
-    out.push(row("Текущий".into(), c.turnover.revenue, c.turnover.cost));
+    out.push(row(tr!("Текущий"), c.turnover.revenue, c.turnover.cost));
     for m in c.months.iter().rev() {
         out.push(row(name(m), m.turnover.revenue, m.turnover.cost));
     }
@@ -668,12 +667,16 @@ fn pages(page: usize, total: usize, out: &mut Vec<Line>) {
     if pages > 1 {
         out.push(Line::Row(vec![
             button(
-                "‹  Назад",
+                tr!("‹  Назад"),
                 Deed::Page((page + pages - 1) % pages),
                 Tone::Plain,
             ),
             button(
-                format!("Страница {} / {pages}  ·  Дальше  ›", page + 1),
+                tr!(
+                    "Страница {page} / {pages}  ·  Дальше  ›",
+                    page = page + 1,
+                    pages
+                ),
                 Deed::Page((page + 1) % pages),
                 Tone::Plain,
             ),
@@ -684,12 +687,12 @@ fn pages(page: usize, total: usize, out: &mut Vec<Line>) {
 fn places(country: &Country, game: &Game, state: &State, out: &mut Vec<Line>) {
     let list = businesses(country, game, state);
     if list.is_empty() {
-        out.push(Line::Note(
-            "Предприятий пока нет или они ещё не прожили ни одного дня.".into(),
-        ));
+        out.push(Line::Note(tr!(
+            "Предприятий пока нет или они ещё не прожили ни одного дня."
+        )));
         return;
     }
-    let by = |name: &str, sort| {
+    let by = |name: String, sort| {
         let chosen = state.sort == sort;
         let mark = if chosen { " ↓" } else { "" };
         button(
@@ -700,11 +703,11 @@ fn places(country: &Country, game: &Game, state: &State, out: &mut Vec<Line>) {
     };
     out.push(Line::Header(
         vec![
-            button("Предприятие", Deed::Sort(state.sort), Tone::Plain),
-            button("Город", Deed::Sort(state.sort), Tone::Plain),
-            by("Доходы", Sort::Revenue),
-            by("Расходы", Sort::Cost),
-            by("Прибыль", Sort::Profit),
+            button(tr!("Предприятие"), Deed::Sort(state.sort), Tone::Plain),
+            button(tr!("Город"), Deed::Sort(state.sort), Tone::Plain),
+            by(tr!("Доходы"), Sort::Revenue),
+            by(tr!("Расходы"), Sort::Cost),
+            by(tr!("Прибыль"), Sort::Profit),
         ],
         &PLACES,
     ));
@@ -714,7 +717,7 @@ fn places(country: &Country, game: &Game, state: &State, out: &mut Vec<Line>) {
             building_sticker(b.kind),
             vec![
                 title(b),
-                country.city(b.city).name.clone(),
+                country.city(b.city).name.clone().to_string(),
                 money(b.flow.revenue),
                 money(b.flow.cost),
                 money(b.flow.profit()),
@@ -725,11 +728,11 @@ fn places(country: &Country, game: &Game, state: &State, out: &mut Vec<Line>) {
         ));
     }
     pages(page, list.len(), out);
-    let mut note = String::from(
-        "Товар, переданный другому своему зданию, считается доходом по оптовой цене, полученный — расходом. Стройка сюда не входит.",
+    let mut note = tr!(
+        "Товар, переданный другому своему зданию, считается доходом по оптовой цене, полученный — расходом. Стройка сюда не входит."
     );
     if list.iter().any(|b| b.kind == Building::Bank) {
-        note += " Проценты банка копятся в его хранилище и здесь не видны.";
+        note += &tr!(" Проценты банка копятся в его хранилище и здесь не видны.");
     }
     out.push(Line::Note(note));
 }
@@ -743,48 +746,40 @@ fn place(view: &View, state: &State) -> Vec<Line> {
         let worst = list.iter().min_by(|a, b| profit(a).total_cmp(&profit(b)));
         let mut out = Vec::new();
         if let Some(b) = best {
-            out.push(Line::Heading("Самое прибыльное".into()));
-            out.push(Line::Text(format!(
-                "{}: {}",
-                title(b),
-                money(b.flow.profit())
-            )));
+            out.push(Line::Heading(tr!("Самое прибыльное")));
+            out.push(Line::Text(super::pair(title(b), money(b.flow.profit()))));
         }
         if let Some(b) = worst.filter(|_| list.len() > 1) {
-            out.push(Line::Heading("Наименее прибыльное".into()));
-            out.push(Line::Text(format!(
-                "{}: {}",
-                title(b),
-                money(b.flow.profit())
-            )));
+            out.push(Line::Heading(tr!("Наименее прибыльное")));
+            out.push(Line::Text(super::pair(title(b), money(b.flow.profit()))));
         }
         if !list.is_empty() {
-            out.push(Line::Note(
-                "Нажмите на предприятие — покажу его график и товары.".into(),
-            ));
+            out.push(Line::Note(tr!(
+                "Нажмите на предприятие — покажу его график и товары."
+            )));
         }
         return out;
     };
     let mut out = vec![
         Line::Sticker(building_sticker(b.kind), Box::new(Line::Heading(title(b)))),
-        Line::Text(format!(
-            "Доходы {}, расходы {}",
-            money(b.flow.revenue),
-            money(b.flow.cost)
+        Line::Text(tr!(
+            "Доходы {revenue}, расходы {cost}",
+            revenue = money(b.flow.revenue),
+            cost = money(b.flow.cost)
         )),
     ];
     if b.given > 0.0 {
-        out.push(Line::Note(format!(
-            "Из доходов {} — товар своим зданиям.",
-            money(b.given)
+        out.push(Line::Note(tr!(
+            "Из доходов {sum} — товар своим зданиям.",
+            sum = money(b.given)
         )));
     }
     let profit = b.flow.profit();
     let line = money(profit.abs());
     out.push(if profit < 0.0 {
-        Line::Bad(format!("Убыток {line}"))
+        Line::Bad(tr!("Убыток {sum}", sum = line))
     } else {
-        Line::Good(format!("Прибыль {line}"))
+        Line::Good(tr!("Прибыль {sum}", sum = line))
     });
     let id = b.id;
     out.push(profit_graph(view, 80.0, move |d| {
@@ -807,20 +802,19 @@ fn place(view: &View, state: &State) -> Vec<Line> {
     }
     for g in goods.values() {
         let parts = [
-            ("добыто", g.mined),
-            ("сделано", g.made),
-            ("куплено", g.bought),
-            ("продано", g.sold),
+            (tr!("добыто"), g.mined),
+            (tr!("сделано"), g.made),
+            (tr!("куплено"), g.bought),
+            (tr!("продано"), g.sold),
         ];
         let parts = parts.iter().filter(|(_, n)| *n > 0.0);
         let parts: Vec<_> = parts
             .map(|(name, n)| format!("{name} {}", count(*n)))
             .collect();
         if !parts.is_empty() {
-            out.push(Line::Note(format!(
-                "{}: {}",
+            out.push(Line::Note(super::pair(
                 g.product.def().name,
-                parts.join(", ")
+                parts.join(", "),
             )));
         }
     }
@@ -833,23 +827,27 @@ fn ranking(country: &Country, game: &Game, state: &State) -> Vec<Line> {
     let list = cities(country, game, state);
     let mut out = vec![Line::Sticker(
         Sticker::City,
-        Box::new(Line::Heading("Города по прибыли".into())),
+        Box::new(Line::Heading(tr!("Города по прибыли"))),
     )];
     if list.is_empty() {
-        out.push(Line::Note(
-            "Здесь появятся города с вашими предприятиями.".into(),
-        ));
+        out.push(Line::Note(tr!(
+            "Здесь появятся города с вашими предприятиями."
+        )));
         return out;
     }
-    out.push(Line::Note(
-        "Нажмите на город, чтобы смотреть только его.".into(),
-    ));
+    out.push(Line::Note(tr!(
+        "Нажмите на город, чтобы смотреть только его."
+    )));
     for (id, flow, n) in list {
         let chosen = state.city == Some(id);
         out.push(Line::Record(
             Sticker::profile(country.city(id).profile),
             vec![
-                format!("{} · зданий {n}", country.city(id).name),
+                tr!(
+                    "{city} · зданий {count}",
+                    city = &country.city(id).name,
+                    count = n
+                ),
                 money(flow.profit()),
             ],
             &RANKING,
@@ -868,7 +866,7 @@ fn goods(view: &View, state: &State, out: &mut Vec<Line>) {
         out.push(Line::Note(if view.days.is_empty() {
             NO_DATA.into()
         } else {
-            "Ваши предприятия за этот срок ничего не делали, не покупали и не продавали.".into()
+            tr!("Ваши предприятия за этот срок ничего не делали, не покупали и не продавали.")
         }));
         return;
     }
@@ -889,25 +887,26 @@ fn goods(view: &View, state: &State, out: &mut Vec<Line>) {
         .into_iter()
         .flatten()
         .fold(0.0_f64, |a, &b| a.max(b));
-    let name = product.map_or("все товары".into(), |p| {
-        p.def().name.to_lowercase()
-    });
+    let name = product.map_or(tr!("все товары"), |p| p.def().name.to_lowercase());
     let show = |n: f64| match product {
-        Some(_) => format!("{} ед.", count(n)),
+        Some(_) => tr!("{n} ед.", n = count(n)),
         None => money(n),
     };
     for (what, short, color, values) in [
-        ("Производство и добыча", "сделано", TEAL, made),
-        ("Закупки", "куплено", ORANGE, bought),
-        ("Продажи", "продано", BLUE, sold),
+        (tr!("Производство и добыча"), tr!("сделано"), TEAL, made),
+        (tr!("Закупки"), tr!("куплено"), ORANGE, bought),
+        (tr!("Продажи"), tr!("продано"), BLUE, sold),
     ] {
         let total = show(values.iter().sum());
         let price = if product.is_none() && color == TEAL {
-            " по обычной цене"
+            tr!(" по обычной цене")
         } else {
-            ""
+            String::new()
         };
-        out.push(Line::Text(format!("{what} · {name}: {total}{price}")));
+        out.push(Line::Text(super::pair(
+            format!("{what} · {name}"),
+            format!("{total}{price}"),
+        )));
         out.push(Line::Graph(Graph {
             series: vec![series(short, color, values)],
             dates: view.dates(),
@@ -920,24 +919,30 @@ fn goods(view: &View, state: &State, out: &mut Vec<Line>) {
     list.sort_by(|a, b| value(b).total_cmp(&value(a)));
     out.push(Line::Row(vec![button(
         if product.is_some() {
-            "Показать все товары"
+            tr!("Показать все товары")
         } else {
-            "Все товары · выберите товар ниже"
+            tr!("Все товары · выберите товар ниже")
         },
         Deed::Product(None),
         Tone::chosen(product.is_none()),
     )]));
     let names = [
-        "Товар",
-        "Добыто",
-        "Сделано",
-        "Куплено",
-        "Продано",
-        "Выручка",
+        tr!("Товар"),
+        tr!("Добыто"),
+        tr!("Сделано"),
+        tr!("Куплено"),
+        tr!("Продано"),
+        tr!("Выручка"),
     ];
     out.push(Line::Cells(names.map(String::from).into(), &GOODS, LIGHT));
     for g in &list {
-        let n = |x: f64| if x > 0.0 { count(x) } else { "—".into() };
+        let n = |x: f64| {
+            if x > 0.0 {
+                count(x).to_string()
+            } else {
+                "—".into()
+            }
+        };
         out.push(Line::Record(
             product_sticker(g.product),
             vec![
@@ -964,14 +969,22 @@ const WHO: [f32; 2] = [232., 106.];
 /// Первые места и игрок, если он ниже.
 fn top(list: Vec<(String, bool, f64)>, places: usize, unit: &str, out: &mut Vec<Line>) {
     if list.is_empty() {
-        out.push(Line::Note("Никто.".into()));
+        out.push(Line::Note(tr!("Никто.")));
     }
     for (i, (name, player, n)) in list.into_iter().enumerate() {
         if i < places || player {
-            let you = if player { " (вы)" } else { "" };
+            let you = if player {
+                tr!(" (вы)")
+            } else {
+                String::new()
+            };
             let cells = vec![
                 format!("{}. {name}{you}", i + 1),
-                if unit == "$" { money(n) } else { count(n) },
+                if unit == "$" {
+                    money(n)
+                } else {
+                    count(n).to_string()
+                },
             ];
             out.push(Line::Cells(
                 cells,
@@ -984,22 +997,27 @@ fn top(list: Vec<(String, bool, f64)>, places: usize, unit: &str, out: &mut Vec<
 
 /// Кто больше добывает и производит, а без товара — и что вообще делают.
 fn who(country: &Country, game: &Game, state: &State) -> Vec<Line> {
-    let place = state.city.map_or("вся страна".into(), |c| {
-        country.city(c).name.clone()
+    let place = state.city.map_or(tr!("вся страна"), |c| {
+        country.city(c).name.clone().to_string()
     });
     if let Some(product) = state.product {
         let list = makers(country, game, state, None, Some(product));
         let mut out = vec![
             Line::Sticker(
                 product_sticker(product),
-                Box::new(Line::Heading(format!("{}: кто делает больше", product.def().name))),
+                Box::new(Line::Heading(tr!(
+                    "{product}: кто делает больше",
+                    product = product.def().name
+                ))),
             ),
-            Line::Note("Единиц в день в среднем, вся страна. У городских фирм — сколько делают при свободном складе.".into()),
+            Line::Note(tr!(
+                "Единиц в день в среднем, вся страна. У городских фирм — сколько делают при свободном складе."
+            )),
         ];
         let rows = list
             .into_iter()
             .map(|m| (m.name, m.player, m.mined + m.made));
-        top(rows.collect(), 14, "ед.", &mut out);
+        top(rows.collect(), 14, &tr!("ед."), &mut out);
         return out;
     }
     let list = makers(country, game, state, state.city, None);
@@ -1015,24 +1033,27 @@ fn who(country: &Country, game: &Game, state: &State) -> Vec<Line> {
     let mut out = vec![
         Line::Sticker(
             Sticker::Pickaxe,
-            Box::new(Line::Heading("Кто больше добывает".into())),
+            Box::new(Line::Heading(tr!("Кто больше добывает"))),
         ),
-        Line::Note(format!("В день по обычной цене, {place}.")),
+        Line::Note(tr!("В день по обычной цене, {place}.", place)),
     ];
     top(part(|m| m.mined), 5, "$", &mut out);
     out.push(Line::Sticker(
         Sticker::Factory,
-        Box::new(Line::Heading("Кто больше производит".into())),
+        Box::new(Line::Heading(tr!("Кто больше производит"))),
     ));
     top(part(|m| m.made), 5, "$", &mut out);
     let all = output(country, game, state);
-    for (name, raw) in [("Что добывают", true), ("Что производят", false)] {
-        out.push(Line::Heading(format!("{name}, ед. в день")));
+    for (name, raw) in [
+        (tr!("Что добывают, ед. в день"), true),
+        (tr!("Что производят, ед. в день"), false),
+    ] {
+        out.push(Line::Heading(name));
         let some = all.iter().filter(|(p, _)| p.def().recipe.is_empty() == raw);
         for &(p, n) in some.take(8) {
             out.push(Line::Record(
                 product_sticker(p),
-                vec![p.def().name.into(), count(n)],
+                vec![p.def().name.into(), count(n).to_string()],
                 &WHO,
                 Action::Report(Deed::Product(Some(p))),
                 Tone::Plain,

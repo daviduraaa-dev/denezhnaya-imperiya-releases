@@ -7,7 +7,10 @@
 //!
 //! Должность считает план по неизменному миру вечером, после расчёта дня, по порядку компаний,
 //! поэтому итог не зависит от числа потоков. Боты менеджеров не нанимают.
+//!
+//! Перевод: все строки этого файла — ключи.
 
+use di_lang::{Key, phrase};
 use serde::{Deserialize, Serialize};
 
 use crate::affairs::By;
@@ -26,11 +29,11 @@ use crate::units::UnitKind;
 
 #[derive(Debug)]
 pub struct RoleDef {
-    pub name: &'static str,
+    pub name: Key,
     /// Что берёт на себя.
-    pub does: &'static str,
+    pub does: Key,
     /// Что оставляет игроку.
-    pub leaves: &'static str,
+    pub leaves: Key,
     /// Месячная зарплата, доля обычного месячного дохода компании.
     pub share: f64,
     /// Дней между обходами отделов.
@@ -41,37 +44,37 @@ keyed_table! {
     /// Должность менеджера.
     pub enum Role: RoleDef {
         Affairs = "affairs" => RoleDef {
-            name: "Управляющий делами",
-            does: "Каждый день сразу и удачно решает мелкие ивенты: проверки, жалобы, предложения.",
-            leaves: "Крупные ивенты, где на кону 10 очков репутации и больше, и те, на которые не хватает денег сверх предела.",
+            name: Key("Управляющий делами"),
+            does: Key("Каждый день сразу и удачно решает мелкие ивенты: проверки, жалобы, предложения."),
+            leaves: Key("Крупные ивенты, где на кону 10 очков репутации и больше, и те, на которые не хватает денег сверх предела."),
             share: 0.01,
             every: 1,
         },
         Buyer = "buyer" => RoleDef {
-            name: "Закупщик",
-            does: "Ищет отделам «Закупка» поставщиков выгоднее: сравнивает цену с доставкой, качество и сколько фирма делает в день.",
-            leaves: "Свои отделы среди поставщиков не трогает. Закупке без поставщиков первого выбираете вы. Если лучше вашего предела качества никого нет, ничего не меняет.",
+            name: Key("Закупщик"),
+            does: Key("Ищет отделам «Закупка» поставщиков выгоднее: сравнивает цену с доставкой, качество и сколько фирма делает в день."),
+            leaves: Key("Свои отделы среди поставщиков не трогает. Закупке без поставщиков первого выбираете вы. Если лучше вашего предела качества никого нет, ничего не меняет."),
             share: 0.01,
             every: 5,
         },
         Prices = "prices" => RoleDef {
-            name: "Менеджер по ценам",
-            does: "Меняет цены торговых залов шагом 5% туда, где прибыль больше: по спросу, доле рынка и цене закупки.",
-            leaves: "Не продаёт дешевле закупки с вашей наценкой и дороже вашего потолка. Товары в залах выбираете вы.",
+            name: Key("Менеджер по ценам"),
+            does: Key("Меняет цены торговых залов шагом 5% туда, где прибыль больше: по спросу, доле рынка и цене закупки."),
+            leaves: Key("Не продаёт дешевле закупки с вашей наценкой и дороже вашего потолка. Товары в залах выбираете вы."),
             share: 0.02,
             every: 2,
         },
         Staff = "staff" => RoleDef {
-            name: "Кадровик",
-            does: "Держит зарплаты отделов вровень со средней по городу. Где не хватает людей и свободных рук в городе нет, платит больше, потом возвращает обычную.",
-            leaves: "Отделы не открывает и не закрывает, их уровни не меняет.",
+            name: Key("Кадровик"),
+            does: Key("Держит зарплаты отделов вровень со средней по городу. Где не хватает людей и свободных рук в городе нет, платит больше, потом возвращает обычную."),
+            leaves: Key("Отделы не открывает и не закрывает, их уровни не меняет."),
             share: 0.005,
             every: 5,
         },
         Logistics = "logistics" => RoleDef {
-            name: "Логист",
-            does: "Подбирает перевозчика закупкам и оптовому сбыту, которые возят товар между городами: городского, нанятого или ваш автопарк.",
-            leaves: "Машины не покупает, тарифы вашего автопарка не меняет.",
+            name: Key("Логист"),
+            does: Key("Подбирает перевозчика закупкам и оптовому сбыту, которые возят товар между городами: городского, нанятого или ваш автопарк."),
+            leaves: Key("Машины не покупает, тарифы вашего автопарка не меняет."),
             share: 0.005,
             every: 5,
         },
@@ -80,7 +83,7 @@ keyed_table! {
 
 #[derive(Debug)]
 pub struct LimitDef {
-    pub name: &'static str,
+    pub name: Key,
     /// Чей предел; `None` — общий для всех.
     pub role: Option<Role>,
     pub min: f64,
@@ -97,7 +100,7 @@ const fn limit(
     presets: &'static [f64],
 ) -> LimitDef {
     LimitDef {
-        name,
+        name: Key(name),
         role: Some(role),
         min,
         max,
@@ -112,7 +115,7 @@ keyed_table! {
     /// ([`crate::economy`]), 65 — с запасом на округление и рост средней.
     pub enum Limit: LimitDef {
         Reserve = "reserve" => LimitDef {
-            name: "Не тратить, если на счёте меньше",
+            name: Key("Не тратить, если на счёте меньше"),
             role: None,
             min: 0.0,
             max: 1e12,
@@ -318,20 +321,19 @@ impl Game {
         let company = &mut self.world.companies[id.index()];
         let name = role.def().name;
         if company.managers.get(role).is_some() == hire {
-            let state = if hire {
-                "уже нанят"
+            return Err(if hire {
+                phrase!("{name} уже нанят", name)
             } else {
-                "не нанят"
-            };
-            return Err(format!("{name} {state}"));
+                phrase!("{name} не нанят", name)
+            });
         }
         if !hire {
             company.managers.hired[role.index()] = None;
-            return Ok(format!("{name} уволен, его дела снова ведёте вы"));
+            return Ok(phrase!("{name} уволен, его дела снова ведёте вы", name));
         }
         let fee = company.manager_pay(role);
         if company.cash < fee {
-            return Err(format!("Не хватает денег, нужно {}", money(fee)));
+            return Err(phrase!("Не хватает денег, нужно {fee}", fee = money(fee)));
         }
         company.spend(fee);
         company.managers.hired[role.index()] = Some(Manager {
@@ -347,15 +349,20 @@ impl Game {
         }
         let done = self.company().managers.get(role).map_or(0, |m| m.done);
         Ok(match done {
-            0 => format!("{name} нанят, менять пока нечего"),
-            n => format!("{name} нанят, решений сразу: {n}"),
+            0 => phrase!("{name} нанят, менять пока нечего", name),
+            n => phrase!("{name} нанят, решений сразу: {n}", name, n),
         })
     }
 
     pub(crate) fn set_limit(&mut self, limit: Limit, value: f64) -> Reply {
         let def = limit.def();
         if !(def.min..=def.max).contains(&value) {
-            return Err(format!("{}: от {} до {}", def.name, def.min, def.max));
+            return Err(phrase!(
+                "{limit}: от {min} до {max}",
+                limit = def.name,
+                min = def.min,
+                max = def.max
+            ));
         }
         let managers = &mut self.world.companies[self.player.index()].managers;
         let mut limits = managers.limits;
@@ -373,7 +380,9 @@ impl Game {
             _ => {}
         }
         managers.limits = limits;
-        Ok("Предел изменён, менеджеры учтут его при следующем обходе".into())
+        Ok(phrase!(
+            "Предел изменён, менеджеры учтут его при следующем обходе"
+        ))
     }
 
     /// Обходы отделов этого вечера: игроки по порядку мест, у каждого — его менеджеры.

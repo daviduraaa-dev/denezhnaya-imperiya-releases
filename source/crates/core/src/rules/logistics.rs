@@ -8,6 +8,7 @@ use crate::products::Product;
 use crate::research::{generation_effects, npc_generation};
 use crate::transport::Carrier;
 use crate::units::UnitKind;
+use di_lang::{Phrase, phrase};
 
 /// Обычная цена перевозки единицы товара; внутри города — бесплатно.
 pub fn transport_cost(country: &Country, product: Product, from: CityId, to: CityId) -> f64 {
@@ -121,7 +122,7 @@ pub fn haulier_for(
 }
 
 /// Название перевозчика для игрока. У нанятых компаний его хранит общий реестр.
-pub fn haulier_name(country: &Country, company: &Company, id: HaulierId) -> Option<String> {
+pub fn haulier_name(country: &Country, company: &Company, id: HaulierId) -> Option<Phrase> {
     match id {
         HaulierId::City { city, number } => {
             let hauliers = &country.cities.get(city.index())?.hauliers;
@@ -129,7 +130,7 @@ pub fn haulier_name(country: &Country, company: &Company, id: HaulierId) -> Opti
         }
         HaulierId::Own(at) => {
             let kind = company.building(at.building)?.kind;
-            Some(format!("свой автопарк ({})", kind.def().name))
+            Some(phrase!("свой автопарк ({kind})", kind = kind.def().name))
         }
         HaulierId::Hired { .. } => None,
     }

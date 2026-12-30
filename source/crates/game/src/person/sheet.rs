@@ -6,6 +6,7 @@ use di_core::{
     character::{train_cost, xp_need},
     config::{ENERGY_REGEN, MAX_STAT, TRAIN_ENERGY, WORK_ENERGY},
 };
+use di_lang::{num, tr};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Line {
@@ -25,10 +26,13 @@ pub enum Line {
 
 pub fn contents(game: &Game) -> Vec<Line> {
     let c = game.company();
-    let mut out = vec![Line::Energy(format!(
-        "Энергия: {:.0} / {:.0}  (+{ENERGY_REGEN:.0} в день; работа −{WORK_ENERGY:.0}, занятие −{TRAIN_ENERGY:.0})",
-        c.energy,
-        c.stats.max_energy()
+    let mut out = vec![Line::Energy(tr!(
+        "Энергия: {energy} / {max}  (+{regen} в день; работа −{work}, занятие −{training})",
+        energy = num(c.energy, 0),
+        max = num(c.stats.max_energy(), 0),
+        regen = num(ENERGY_REGEN, 0),
+        work = num(WORK_ENERGY, 0),
+        training = num(TRAIN_ENERGY, 0)
     ))];
     for &stat in Stat::ALL {
         let level = c.stats.get(stat);
@@ -39,7 +43,8 @@ pub fn contents(game: &Game) -> Vec<Line> {
             title: format!("{} · {level}", stat.def().name),
             desc: stat.def().desc.into(),
             progress: (xp / xp_need(level)).clamp(0.0, 1.0) as f32,
-            train: (level < MAX_STAT).then(|| format!("Занятие {}", di_core::format::money(cost))),
+            train: (level < MAX_STAT)
+                .then(|| tr!("Занятие {cost}", cost = di_core::format::money(cost))),
             can: c.cash >= cost && c.energy >= TRAIN_ENERGY,
         });
     }

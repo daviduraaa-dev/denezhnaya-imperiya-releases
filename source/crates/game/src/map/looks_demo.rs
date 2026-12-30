@@ -251,10 +251,11 @@ fn run(
             catalog: &assets.catalog,
             plot,
         };
+        let wanted = crate::windows::demo::Wanted::new(words);
         let action = panel::contents(&cx, panel)
             .into_iter()
             .find_map(|l| match l {
-                Line::Button(text, action, _) if text.contains(words) => Some(action),
+                Line::Button(text, action, _) if wanted.within(&text) => Some(action),
                 _ => None,
             });
         let found = action.is_some();
@@ -304,8 +305,8 @@ fn run(
             }
             let (skin, decor) = (case.look.skin, case.look.decor);
             for name in [
-                skin.map_or("Обычный облик", Skin::name),
-                decor.map_or("Без украшения", |d| d.def().name),
+                skin.map_or("Обычный облик", |s| s.name().ru()),
+                decor.map_or("Без украшения", |d| d.def().name.ru()),
             ] {
                 let ok = press(&mut panel, &mut map, plot, name);
                 demo.check(ok, &format!("нет кнопки «{name}»"));
@@ -414,7 +415,7 @@ fn run(
         Step::Save => {
             demo.go(Step::Load);
             if let Err(error) = session.save() {
-                demo.check(false, &error);
+                demo.check(false, &error.to_string());
             }
         }
         Step::Load => {

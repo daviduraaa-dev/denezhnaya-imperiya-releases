@@ -2,10 +2,10 @@
 //! Временный файл лежит в каталоге ячейки, поэтому замена не пересекает границы дисков.
 
 use crate::affairs::{Affairs, Campaign};
-use crate::clock::Speed;
 use crate::command::Location;
 use crate::managers::{self, Managers};
 use crate::{Company, Country, Game};
+use di_lang::{Key, Phrase, phrase};
 use std::fs::{self, File};
 use std::io::{self, Error, ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -19,7 +19,8 @@ const MAGIC: &[u8; 4] = b"DIWS";
 /// 6: в самом конце — у каких компаний есть менеджеры: тогда они решали только мелкие ивенты.
 /// 7: вместо этого — [`Managers`] каждой компании. Так пишутся только партии, где менеджеров нанимали
 /// или меняли их пределы.
-pub const VERSION: u32 = 7;
+/// 8: тексты игры — ключ и данные вместо готовых русских слов; [`Managers`] есть всегда.
+pub const VERSION: u32 = 8;
 const OLD: u32 = 2;
 const HEADER: usize = 12;
 
@@ -56,8 +57,8 @@ pub struct Loaded {
     pub recovered: bool,
 }
 
-fn invalid(message: &str) -> Error {
-    Error::new(ErrorKind::InvalidData, message)
+fn invalid(message: Key) -> Error {
+    Error::new(ErrorKind::InvalidData, Phrase::from(message))
 }
 
 /// То, чего не было в партиях версии 2.
@@ -76,17 +77,11 @@ fn encode(game: &Game) -> io::Result<Vec<u8>> {
     };
     let players = (&game.nickname, &game.seats);
     let mut data = postcard::to_allocvec(&(game, tail, players)).map_err(Error::other)?;
-    let managed = |c: &Company| c.managers != Managers::default() || managers::solved(c) > 0;
-    let version = if world.companies.iter().any(managed) {
-        let managers: Vec<_> = world.companies.iter().map(|c| &c.managers).collect();
-        data.extend(postcard::to_allocvec(&managers).map_err(Error::other)?);
-        VERSION
-    } else {
-        4 + u32::from(game.speed == Speed::Max)
-    };
+    let managers: Vec<_> = world.companies.iter().map(|c| &c.managers).collect();
+    data.extend(postcard::to_allocvec(&managers).map_err(Error::other)?);
     let mut out = Vec::with_capacity(HEADER + data.len());
     out.extend_from_slice(MAGIC);
-    out.extend_from_slice(&version.to_le_bytes());
+    out.extend_from_slice(&VERSION.to_le_bytes());
     out.extend_from_slice(&crc32fast::hash(&data).to_le_bytes());
     out.extend(data);
     Ok(out)
@@ -94,7 +89,7 @@ fn encode(game: &Game) -> io::Result<Vec<u8>> {
 
 fn version(bytes: &[u8]) -> io::Result<u32> {
     if bytes.len() < HEADER || !bytes.starts_with(MAGIC) {
-        return Err(invalid("Неверный заголовок сохранения"));
+        return Err(invalid(Key("Неверный заголовок сохранения")));
     }
     Ok(u32::from_le_bytes(bytes[4..8].try_into().unwrap()))
 }
@@ -104,21 +99,21 @@ fn decode(bytes: &[u8]) -> io::Result<Game> {
     if !(OLD..=VERSION).contains(&version) {
         return Err(Error::new(
             ErrorKind::Unsupported,
-            format!("Не поддерживается версия сохранения {version}"),
+            phrase!("Не поддерживается версия сохранения {version}", version),
         ));
     }
     let data = &bytes[HEADER..];
     if crc32fast::hash(data).to_le_bytes() != bytes[8..12] {
-        return Err(invalid("Нарушена целостность сохранения"));
+        return Err(invalid(Key("Нарушена целостность сохранения")));
     }
-    let unreadable = |_| invalid("Не удаётся прочитать партию");
+    let unreadable = |_| invalid(Key("Не удаётся прочитать партию"));
     let (mut game, mut rest) = postcard::take_from_bytes::<Game>(data).map_err(unreadable)?;
     if version > OLD {
         let tail;
         (tail, rest) = postcard::take_from_bytes::<Tail>(rest).map_err(unreadable)?;
         let world = &mut game.world;
         if tail.companies.len() != world.companies.len() {
-            return Err(invalid("Репутация записана не для всех компаний"));
+            return Err(invalid(Key("Репутация записана не для всех компаний")));
         }
         world.cities.campaigns = tail.campaigns;
         for (company, affairs) in world.companies.iter_mut().zip(tail.companies) {
@@ -130,7 +125,23 @@ fn decode(bytes: &[u8]) -> io::Result<Game> {
             postcard::take_from_bytes(rest).map_err(unreadable)?;
         for seat in &game.seats {
             let company = game.world.companies.get_mut(seat.player.index());
-            company.ok_or_else(|| invalid("Нет компании игрока"))?.away = true;
+            company
+                .ok_or_else(|| invalid(Key("Нет компании игрока")))?
+                .away = true;
+        }
+    }
+    if version < 8 {
+        // названия, которые дала сама игра, прежде писались готовыми словами
+        let own = Key("Моя компания");
+        for company in &mut game.world.companies {
+            if company.name == Phrase::raw(own.0) {
+                company.name = own.into();
+            }
+        }
+        for bot in &game.world.bots {
+            if let Some(company) = game.world.companies.get_mut(bot.company.index()) {
+                company.name = Phrase::proper(company.name.ru());
+            }
         }
     }
     if version > 5 {
@@ -151,14 +162,14 @@ fn decode(bytes: &[u8]) -> io::Result<Game> {
             (managers, rest) = postcard::take_from_bytes(rest).map_err(unreadable)?;
         }
         if managers.len() != world.companies.len() {
-            return Err(invalid("Менеджеры записаны не для всех компаний"));
+            return Err(invalid(Key("Менеджеры записаны не для всех компаний")));
         }
         for (company, managers) in world.companies.iter_mut().zip(managers) {
             company.managers = managers;
         }
     }
     if !rest.is_empty() {
-        return Err(invalid("Лишние данные в сохранении"));
+        return Err(invalid(Key("Лишние данные в сохранении")));
     }
     // поездка прервалась вместе с прошлым сеансом: груз едет обычным рейсом
     for company in &mut game.world.companies {
@@ -211,12 +222,14 @@ pub(crate) fn validate(game: &Game, country: &Country) -> io::Result<()> {
                     .all(|o| w.exchange.listings.contains_key(&o.stock))
         });
     if !valid {
-        return Err(invalid("Сохранение не соответствует карте и компаниям"));
+        return Err(invalid(Key(
+            "Сохранение не соответствует карте и компаниям",
+        )));
     }
     if placed(game.location, game.company(), country) {
         Ok(())
     } else {
-        Err(invalid("Неверное положение персонажа"))
+        Err(invalid(Key("Неверное положение персонажа")))
     }
 }
 

@@ -180,7 +180,7 @@ fn publish(files: Vec<(&'static str, Vec<u8>)>, resume: bool) -> (Site, Arc<Mute
     (site, asked)
 }
 
-fn run(folder: &Folder, archive: Vec<u8>, release: &Release) -> Result<(), String> {
+fn run(folder: &Folder, archive: Vec<u8>, release: &Release) -> Result<(), Phrase> {
     let site = serve(archive.len(), archive);
     update(&folder.0, &site, release, &mut |_| true)
 }
@@ -313,7 +313,7 @@ fn wrong_hash_wrong_size_and_broken_link_change_nothing() {
 
     let site = serve(good.len(), good[..good.len() / 2].to_vec());
     let error = update(&folder.0, &site, &release, &mut |_| true).unwrap_err();
-    assert_eq!(error, BROKEN);
+    assert_eq!(error, BROKEN.ru());
     folder.assert_old_version();
 }
 
@@ -351,13 +351,13 @@ fn running_game_and_second_loader_are_reported() {
         .open(folder.0.join(GAME))
         .unwrap();
     let error = run(&folder, archive.clone(), &release).unwrap_err();
-    assert!(error.contains("Закройте игру"), "{error}");
+    assert!(error.ru().contains("Закройте игру"), "{error}");
     drop(game);
     folder.assert_old_version();
 
     let other = lock(&folder.0).unwrap();
     let error = run(&folder, archive, &release).unwrap_err();
-    assert!(error.contains("в другом окне"), "{error}");
+    assert!(error.ru().contains("в другом окне"), "{error}");
     drop(other);
     folder.assert_old_version();
 }
@@ -453,7 +453,7 @@ fn player_can_stop_before_the_swap() {
         let folder = Folder::with_game();
         let (site, _) = publish(vec![(ARCHIVE, good.clone())], true);
         let error = update(&folder.0, &site, &release, &mut |stage| stage != last).unwrap_err();
-        assert_eq!(error, CANCELLED);
+        assert_eq!(error, CANCELLED.ru());
         folder.assert_old_version();
         let part = format!("{WORK}/{}.zip", hex(&release.sha256));
         assert!(folder.0.join(part).exists(), "скачанное пропало");

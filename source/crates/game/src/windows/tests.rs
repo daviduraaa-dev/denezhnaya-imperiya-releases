@@ -10,6 +10,7 @@ use di_core::{
     finance::{Npc, Side, Stock, TariffPart},
     managers::{Limit, Role},
 };
+use di_lang::{Key, Phrase};
 
 use super::{
     Action, Kind, Line, Windows, cities, city_of_character, event,
@@ -34,7 +35,11 @@ fn typed(field: Field, text: &str) -> Typed {
 }
 
 /// Нажать кнопку окна и выполнить её команду в партии.
-fn press(windows: &mut Windows, game: &mut Game, action: Action) -> Option<Result<String, String>> {
+fn press(
+    windows: &mut Windows,
+    game: &mut Game,
+    action: Action,
+) -> Option<di_core::finance::Reply> {
     let mut sent = Vec::new();
     windows.act(action, game, |c| sent.push(c));
     assert!(sent.len() <= 1);
@@ -69,8 +74,12 @@ fn search_filters_and_sorting() {
     let list = |w: &Windows| cities::list(&MAP, &game, &w.cities);
 
     // поиск не различает регистр и «ё»
-    let target = MAP.cities.iter().find(|c| c.name.contains('ё')).unwrap();
-    let query = target.name.to_uppercase().replace('Ё', "Е");
+    let target = MAP
+        .cities
+        .iter()
+        .find(|c| c.name.ru().contains('ё'))
+        .unwrap();
+    let query = target.name.ru().to_uppercase().replace('Ё', "Е");
     windows.typed(&typed(Field::CitySearch, &query), |_| {});
     let found = list(&windows);
     assert!(found.iter().any(|&id| MAP.city(id).name == target.name));
@@ -127,7 +136,7 @@ fn hidden_deposits_stay_secret() {
     };
     let (id, secret) = (0..MAP.deposits.len() as u16)
         .map(|i| (DepositId(i), MAP.deposit(DepositId(i))))
-        .find(|(_, d)| d.hidden && !known(d.city, d.resource.def().name))
+        .find(|(_, d)| d.hidden && !known(d.city, d.resource.def().name.ru()))
         .unwrap();
     let state = cities::State {
         selected: Some(secret.city),
@@ -141,7 +150,7 @@ fn hidden_deposits_stay_secret() {
         });
         line.unwrap()
     };
-    let name = secret.resource.def().name;
+    let name = secret.resource.def().name.ru();
     assert!(!ores(&game).contains(name));
     let player = game.player.index();
     game.world.companies[player].discovered.push(id);
@@ -193,7 +202,7 @@ fn prospecting_opens_with_the_life_academy() {
     assert!(reply.is_ok());
     assert_eq!(game.company().cash, cash - 5000.0);
     windows.prospect.reply = Some(reply.clone());
-    assert!(button(&game, &windows).1.contains(&reply.unwrap()));
+    assert!(button(&game, &windows).1.contains(&reply.unwrap().ru()));
 }
 
 #[test]
@@ -234,7 +243,7 @@ fn exchange_trades_with_values_from_the_fields() {
 
     windows.typed(&typed(Field::Shares, "1 500"), |_| {});
     windows.typed(&typed(Field::Price, "много"), |_| {});
-    assert_eq!(windows.status, Some(Err("Введите число".into())));
+    assert_eq!(windows.status, Some(Err(Key("Введите число").into())));
     windows.typed(&typed(Field::Price, "100,5"), |_| {});
     assert_eq!(windows.status, None);
     let mut sent = Vec::new();
@@ -251,7 +260,7 @@ fn exchange_trades_with_values_from_the_fields() {
     // не по карману: отказывает экономика
     windows.typed(&typed(Field::Shares, "1000000"), |_| {});
     let refused = press(&mut windows, &mut game, trade(Trade::Buy)).unwrap();
-    assert!(refused.unwrap_err().contains("Не хватает денег"));
+    assert!(refused.unwrap_err().ru().contains("Не хватает денег"));
 
     press(&mut windows, &mut game, trade(Trade::BuyOfz(12)))
         .unwrap()
@@ -426,7 +435,9 @@ fn makers_are_ranked_for_the_country_and_for_a_city() {
             .bots
             .iter()
             .map(|b| &game.world.companies[b.company.index()].name);
-        names.filter(|n| list.iter().any(|m| m.name == **n)).count()
+        names
+            .filter(|n| list.iter().any(|m| n.ru() == m.name))
+            .count()
     };
     assert!(bots(&reports::makers(&MAP, &game, &state, None, None)) > 0);
     assert_eq!(
@@ -516,9 +527,9 @@ fn an_event_pops_up_once_and_shows_its_result() {
     let first = game.company().affairs.open[0];
     let lines = event::contents(&MAP, &game, &windows.event);
     let text = words(&lines);
-    assert!(text.contains(first.event.def().name) && text.contains("Решить позже"));
+    assert!(text.contains(first.event.def().name.ru()) && text.contains("Решить позже"));
     for choice in first.event.def().choices {
-        assert!(text.contains(choice.label));
+        assert!(text.contains(choice.label.ru()));
     }
     // ответ уходит командой один раз
     let free = first.event.def().choices.iter().position(|c| c.cost == 0.0);
@@ -538,7 +549,8 @@ fn an_event_pops_up_once_and_shows_its_result() {
     windows.event.follow(&game);
     let second = game.company().affairs.open[0];
     assert!(
-        words(&event::contents(&MAP, &game, &windows.event)).contains(second.event.def().story)
+        words(&event::contents(&MAP, &game, &windows.event))
+            .contains(second.event.def().story.ru())
     );
     windows.act(Action::Event(event::Deed::Close), &game, |_| {});
     windows.event.follow(&game);
@@ -628,7 +640,7 @@ fn managers_window_hires_limits_and_shows_the_journal() {
     for &r in Role::ALL {
         press(&mut windows, &mut game, role(r));
         let [_, right] = page(&game, &windows);
-        assert!(right.contains(r.def().does) && !right.contains("нечего вести"));
+        assert!(right.contains(r.def().does.ru()) && !right.contains("нечего вести"));
         let hire = Action::Manager(managers::Deed::Hire(r, true));
         assert!(right.contains(&format!("{hire:?}")));
         press(&mut windows, &mut game, hire).unwrap().unwrap();
@@ -679,7 +691,7 @@ fn old_news_are_on_the_next_pages() {
     let mut game = eventful(1);
     let item = |n: u32| di_core::economy::NewsItem {
         day: n,
-        text: format!("Новость №{n}."),
+        text: Phrase::raw(format!("Новость №{n}.")),
         city: None,
     };
     game.world.news.region = (0..30).map(item).collect();
@@ -742,7 +754,7 @@ mod banks {
     fn game() -> Game {
         let mut game = business(0);
         let mut rival = Company::new(CompanyStage::Limited);
-        rival.name = "Соперник".into();
+        rival.name = Phrase::raw("Соперник");
         rival.cash = 1e7;
         game.world.companies.push(rival);
         let me = std::mem::replace(
@@ -871,7 +883,7 @@ mod banks {
             }
             let credit = &after.company().credit;
             let (deposit, loan) = (&credit.deposits[0], &credit.loans[0]);
-            let money = di_core::format::money;
+            let money = crate::lines::money;
             for text in [
                 format!("{:.1}%", deposit.rate * 100.0),
                 format!("Ставка {:.1}% в год", loan.rate * 100.0),
@@ -952,7 +964,7 @@ mod banks {
         windows: &mut Windows,
         game: &mut Game,
         label: &str,
-    ) -> Option<Result<String, String>> {
+    ) -> Option<di_core::finance::Reply> {
         let shown = exchange::contents(&MAP, game, &windows.exchange);
         let mut found = None;
         for line in shown.left.iter().chain(&shown.right) {
@@ -975,7 +987,7 @@ mod banks {
     fn deposits_loans_and_mortgage_go_through_the_window() {
         let mut game = game();
         let mut windows = Windows::default();
-        let money = di_core::format::money;
+        let money = crate::lines::money;
         tab(&mut windows, &game, exchange::Tab::Accounts);
         let choose = Deed::Choose(Bank::National(National::Savings), "Сберкасса".into());
         press(&mut windows, &mut game, deed(choose));
@@ -993,7 +1005,7 @@ mod banks {
             Bank::National(National::Savings)
         );
         let back = 30_000.0 * (1.0 + deposit.rate / 360.0).powi(90);
-        for text in [money(back), di_core::format::date(deposit.ends.unwrap())] {
+        for text in [money(back), crate::lines::date(deposit.ends.unwrap())] {
             assert!(promise.contains(&text), "нет «{text}» в {promise}");
         }
         assert!(windows.exchange.bank.draft.is_none());
@@ -1113,7 +1125,7 @@ mod banks {
                 .skip(1)
                 .collect();
             assert_eq!(rows.len() as u32, 12 - missed);
-            assert_eq!(rows[0][1], di_core::format::money(due));
+            assert_eq!(rows[0][1], crate::lines::money(due));
             // долг до копейки, как в таблице, во все дни платежей
             for row in &rows {
                 for _ in 0..30 {
@@ -1121,7 +1133,7 @@ mod banks {
                 }
                 let loans = &game.company().credit.loans;
                 let left = loans.iter().find(|l| l.id == id).map_or(0.0, |l| l.balance);
-                assert_eq!(row[3], di_core::format::money(left), "{missed}: {row:?}");
+                assert_eq!(row[3], crate::lines::money(left), "{missed}: {row:?}");
             }
             assert!(game.company().credit.loans.is_empty());
         }
@@ -1380,7 +1392,7 @@ mod business {
             out
         }
 
-        fn press(&mut self, words: &str) -> Option<Result<String, String>> {
+        fn press(&mut self, words: &str) -> Option<di_core::finance::Reply> {
             let found = self.buttons();
             let action = found.iter().find(|(t, ..)| t.contains(words));
             let names: Vec<_> = found.iter().map(|(t, ..)| t).collect();
@@ -1393,7 +1405,7 @@ mod business {
         }
 
         /// Ввести число в поле окна.
-        fn enter(&mut self, label: &str, text: &str) -> Result<String, String> {
+        fn enter(&mut self, label: &str, text: &str) -> di_core::finance::Reply {
             let field = self.lines().into_iter().find_map(|l| match l {
                 Line::Field {
                     label: t, field, ..
@@ -1550,6 +1562,7 @@ mod business {
             office
                 .enter("Работнику", "1")
                 .unwrap_err()
+                .ru()
                 .contains("от 30%")
         );
         office.done("Средняя");
@@ -1581,7 +1594,7 @@ mod business {
             .set(di_core::Line::Phones, 2);
         let state = &mut office.windows.business;
         state.act(Deed::Choice(Choice::Generation), &office.game);
-        office.done(di_core::Line::Phones.stage_name(1));
+        office.done(di_core::Line::Phones.stage_name(1).ru());
         assert_eq!(office.unit(make).generation, Some(1));
 
         // автопарк: приём заказов; тариф из поля отправляет панель здания

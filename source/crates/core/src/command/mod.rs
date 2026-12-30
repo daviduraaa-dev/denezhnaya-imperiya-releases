@@ -19,6 +19,7 @@ use crate::{
     Building, BuildingId, CityId, Company, CompanyId, CompanyStage, Country, DepositId, PlotId,
     UnitKind, UnitRef, World,
 };
+use di_lang::{Key, Phrase, phrase};
 use std::time::Duration;
 
 pub use business::UnitAction;
@@ -153,7 +154,7 @@ impl Game {
     pub fn new(country: &Country, seed: i64) -> Self {
         let mut world = World::new(country, seed);
         let mut c = Company::new(CompanyStage::Sole);
-        c.name = "Моя компания".into();
+        c.name = phrase!("Моя компания");
         world.companies.push(c);
         Self::seen(world, CompanyId(0), Vec::new())
     }
@@ -193,12 +194,12 @@ impl Game {
     }
 
     /// Название перевозчика: карго-компания города, свой автопарк или чужая компания.
-    pub fn haulier_name(&self, country: &Country, id: HaulierId) -> String {
+    pub fn haulier_name(&self, country: &Country, id: HaulierId) -> Phrase {
         match id {
             HaulierId::Hired { owner, .. } => self.world.fleet_name(owner),
             _ => crate::rules::haulier_name(country, self.company(), id),
         }
-        .unwrap_or_else(|| "перевозчик".into())
+        .unwrap_or_else(|| phrase!("перевозчик"))
     }
 
     /// Груз, который игрок везёт сам.
@@ -268,15 +269,15 @@ impl Game {
         nickname: &str,
         token: Token,
         now: Duration,
-    ) -> Result<CompanyId, String> {
+    ) -> Result<CompanyId, Phrase> {
         let same = |name: &str| name.to_lowercase() == nickname.to_lowercase();
         if same(&self.nickname) {
-            return Err("Так зовут хозяина партии, выберите другое имя".into());
+            return Err(phrase!("Так зовут хозяина партии, выберите другое имя"));
         }
         let day = self.world.cities.day;
         if let Some(seat) = self.seats.iter_mut().find(|s| same(&s.nickname)) {
             if seat.token != token {
-                return Err("Это имя занято другим игроком".into());
+                return Err(phrase!("Это имя занято другим игроком"));
             }
             seat.cooldowns.entered = now;
             let company = &mut self.world.companies[seat.player.index()];
@@ -290,10 +291,10 @@ impl Game {
             return Ok(seat.player);
         }
         if self.seats.len() >= crate::net::MAX_COMPANIES {
-            return Err("В партии нет места для ещё одной компании".into());
+            return Err(phrase!("В партии нет места для ещё одной компании"));
         }
         let mut company = Company::new(CompanyStage::Sole);
-        company.name = format!("Компания {nickname}");
+        company.name = phrase!("Компания {nickname}", nickname);
         company.cash = self.world.setup.start_cash;
         let player = CompanyId(self.world.companies.len() as u32);
         self.world.companies.push(company);
@@ -329,15 +330,17 @@ impl Game {
         now: Duration,
     ) -> Reply {
         let seat = self.seats.iter().position(|s| s.player == player);
-        let seat = seat.ok_or("Игрок не найден")? + 1;
+        let seat = seat.ok_or(Key("Игрок не найден"))? + 1;
         if self.world.companies[player.index()].away {
-            return Err("Игрок не в партии".into());
+            return Err(phrase!("Игрок не в партии"));
         }
         if let Command::Speed(_) = action {
-            return Err("Скорость времени и паузу меняет только хозяин партии".into());
+            return Err(phrase!(
+                "Скорость времени и паузу меняет только хозяин партии"
+            ));
         }
         if matches!(action, Command::Vsync(_) | Command::Settings { .. }) {
-            return Err("Это меняет только хозяин партии".into());
+            return Err(phrase!("Это меняет только хозяин партии"));
         }
         self.swap(seat);
         let reply = self.apply(country, action, now);
@@ -363,21 +366,22 @@ impl Game {
     /// `now` задаёт поток симуляции, а не отправитель действия.
     pub fn apply(&mut self, country: &Country, action: Command, now: Duration) -> Reply {
         if self.player.index() >= self.world.companies.len() {
-            return Err("Компания не найдена".into());
+            return Err(phrase!("Компания не найдена"));
         }
         use Command::*;
         let reply = match action {
             Vsync(on) => {
                 self.vsync = on;
-                Ok("Синхронизация изменена".into())
+                Ok(phrase!("Синхронизация изменена"))
             }
             Speed(speed) => {
                 self.speed = speed;
-                Ok(format!("Скорость ×{}", speed.factor()))
+                Ok(phrase!("Скорость ×{factor}", factor = speed.factor()))
             }
             Build { plot, kind, style } => self.build(country, plot, kind, None, style),
             BuildTemplate { plot, key, style } => {
-                let t = crate::templates::Template::by_key(&key).ok_or("Нет такого шаблона")?;
+                let t =
+                    crate::templates::Template::by_key(&key).ok_or(Key("Нет такого шаблона"))?;
                 self.build(country, plot, t.building, Some(t), style)
             }
             Demolish(id) => self.remove(country, id, false),
@@ -386,10 +390,13 @@ impl Game {
             SetRent(id, rent) => self.set_rent(country, id, rent),
             AddFloor(id) => self.add_floor(country, id),
             SetStyle(id, style) => {
-                let b = self.owner().building_mut(id).ok_or("Здание не найдено")?;
+                let b = self
+                    .owner()
+                    .building_mut(id)
+                    .ok_or(Key("Здание не найдено"))?;
                 b.kind.check_style(style)?;
                 b.style = style;
-                Ok("Вид здания изменён".into())
+                Ok(phrase!("Вид здания изменён"))
             }
             SetUnit(at, kind) => self.set_unit(at, kind),
             RemoveUnit(at) => self.remove_unit(at),
@@ -398,10 +405,10 @@ impl Game {
             Travel(city) => self.travel(country, city),
             ViewCity(city) => {
                 if city.is_some_and(|i| i.index() >= country.cities.len()) {
-                    return Err("Город не найден".into());
+                    return Err(phrase!("Город не найден"));
                 }
                 self.viewing = city;
-                Ok("Режим просмотра изменён".into())
+                Ok(phrase!("Режим просмотра изменён"))
             }
             Teleport { city, x, z } => self.teleport(country, city, x, z),
             Enter(id) => self.enter(id),
@@ -418,7 +425,7 @@ impl Game {
             Settings { settings, vsync } => {
                 self.settings = settings.sanitized();
                 self.vsync = vsync;
-                Ok("Настройки сохранены".into())
+                Ok(phrase!("Настройки сохранены"))
             }
             Decide(event, choice) => self.world.decide(self.player, event, choice),
             Manager(role, hire) => self.set_manager(country, role, hire),
@@ -432,17 +439,17 @@ impl Game {
 }
 
 impl Company {
-    fn afford(&self, amount: f64) -> Result<(), String> {
+    fn afford(&self, amount: f64) -> Result<(), Phrase> {
         if self.cash < amount {
-            return Err(format!(
-                "Не хватает денег, нужно {}",
-                crate::format::money(amount)
+            return Err(phrase!(
+                "Не хватает денег, нужно {amount}",
+                amount = crate::format::money(amount)
             ));
         }
         Ok(())
     }
 
-    fn pay(&mut self, amount: f64) -> Result<(), String> {
+    fn pay(&mut self, amount: f64) -> Result<(), Phrase> {
         self.afford(amount)?;
         self.spend(amount);
         self.journal.invest(amount);
@@ -460,7 +467,7 @@ impl Game {
         action: Command,
     ) -> Reply {
         if company.index() >= self.world.companies.len() || company == self.player {
-            return Err("Компания не найдена".into());
+            return Err(phrase!("Компания не найдена"));
         }
         let player = std::mem::replace(&mut self.player, company);
         use Command::*;
@@ -468,13 +475,13 @@ impl Game {
             Build { plot, kind, style } => self.build(country, plot, kind, None, style),
             BuildTemplate { plot, key, style } => match crate::templates::Template::by_key(&key) {
                 Some(t) => self.build(country, plot, t.building, Some(t), style),
-                None => Err("Нет такого шаблона".into()),
+                None => Err(phrase!("Нет такого шаблона")),
             },
             Demolish(id) => self.remove(country, id, false),
             SetUnit(at, kind) => self.set_unit(at, kind),
             RemoveUnit(at) => self.remove_unit(at),
             Unit(at, change) => self.edit_unit(country, at, change),
-            _ => Err("Боту недоступно это действие".into()),
+            _ => Err(phrase!("Боту недоступно это действие")),
         };
         self.player = player;
         reply

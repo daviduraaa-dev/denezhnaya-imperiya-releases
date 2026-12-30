@@ -8,6 +8,7 @@ use crate::config::{DRIVE_BONUS, MAX_STAT};
 use crate::country::Country;
 use crate::format::money;
 use crate::units::UnitKind;
+use di_lang::{Key, Phrase, num, phrase};
 
 /// Опыт силы за доставку груза самому.
 const DRIVE_XP: f64 = 30.0;
@@ -20,14 +21,14 @@ pub struct Worked {
     /// Сделано единиц; 0 — работать было не с чем.
     pub amount: f64,
     /// Сообщение игроку.
-    pub text: String,
+    pub text: Phrase,
 }
 
 impl Worked {
     /// `done` с количеством или `empty`, если сделать ничего не удалось.
-    fn units(amount: f64, done: &str, empty: &str) -> Self {
+    fn units(amount: f64, done: Key, empty: Key) -> Self {
         let text = if amount > 0.0 {
-            format!("{done} {amount} шт.")
+            Phrase::new(done.0, [("amount", amount.into())])
         } else {
             empty.into()
         };
@@ -73,33 +74,37 @@ impl World {
                 *brand = (*brand + add).min(100.0);
                 Worked {
                     amount: 1.0,
-                    text: format!("Бренд +{add:.1}"),
+                    text: phrase!("Бренд +{add}", add = num(add, 1)),
                 }
             }
             UnitKind::Crop | UnitKind::Livestock | UnitKind::Quarrying => {
                 let yields = crate::rules::crop_yield(product, site.plot);
                 let n = (n * yields).floor().max(1.0);
                 shift.harvest(at, product, n);
-                Worked::units(n, "Получено", "")
+                Worked::units(n, Key("Получено {amount} шт."), Key(""))
             }
             UnitKind::Mining | UnitKind::Logging => {
                 let got = shift.extract(&site, at, product, n);
-                Worked::units(got, "Добыто", "Запас участка исчерпан")
+                Worked::units(
+                    got,
+                    Key("Добыто {amount} шт."),
+                    Key("Запас участка исчерпан"),
+                )
             }
             UnitKind::Purchase => {
                 let got = shift.pull(at, product, n, site.city_id);
-                let empty = "Нечего разгружать — проверьте поставщиков";
-                Worked::units(got, "Разгружено", empty)
+                let empty = Key("Нечего разгружать — проверьте поставщиков");
+                Worked::units(got, Key("Разгружено {amount} шт."), empty)
             }
             UnitKind::Manufacture => {
                 let bonus = shift.company.stats.get(Stat::Dexterity);
                 let bonus = 0.5 * (f64::from(bonus) - 1.0);
                 let made = shift.manufacture(at, product, n, bonus, site.city_id);
-                Worked::units(made, "Собрано", "Не хватает сырья")
+                Worked::units(made, Key("Собрано {amount} шт."), Key("Не хватает сырья"))
             }
             UnitKind::Sales => {
                 let sold = shift.wholesale(at, product, n, site.city_id);
-                Worked::units(sold, "Отгружено", "Склад пуст")
+                Worked::units(sold, Key("Отгружено {amount} шт."), Key("Склад пуст"))
             }
             UnitKind::Fleet => {
                 let cars = shift.company.unit(at)?.stock.amount(product);
@@ -108,12 +113,12 @@ impl World {
                     shift.company.earn_at(at.building, pay);
                     Worked {
                         amount: cars,
-                        text: format!("Развезли заказы по городу: +{}", money(pay)),
+                        text: phrase!("Развезли заказы по городу: +{pay}", pay = money(pay)),
                     }
                 } else {
                     let empty =
-                        "В автопарке нет машин — подключите закупку фургонов или грузовиков";
-                    Worked::units(0.0, "", empty)
+                        Key("В автопарке нет машин — подключите закупку фургонов или грузовиков");
+                    Worked::units(0.0, empty, empty)
                 }
             }
             UnitKind::Retail => {
@@ -126,7 +131,11 @@ impl World {
                 let goods = shift.company.goods_at(at.building, product);
                 goods.sold += sold;
                 goods.earned += money;
-                Worked::units(sold, "Продано покупателям", "Склад пуст")
+                Worked::units(
+                    sold,
+                    Key("Продано покупателям {amount} шт."),
+                    Key("Склад пуст"),
+                )
             }
             _ => return None,
         };
@@ -162,10 +171,10 @@ impl Company {
     }
 
     /// Опыт за дело игрока. Новый уровень объявляется в конце ответа `text`.
-    pub fn learn(&mut self, stat: Stat, amount: f64, text: String) -> String {
+    pub fn learn(&mut self, stat: Stat, amount: f64, text: Phrase) -> Phrase {
         if self.add_xp(stat, amount) {
             let (name, level) = (stat.def().name, self.stats.get(stat));
-            return format!("{text} · {name}: новый уровень {level}!");
+            return phrase!("{text} · {name}: новый уровень {level}!", text, name, level);
         }
         text
     }

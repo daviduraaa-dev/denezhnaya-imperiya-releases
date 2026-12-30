@@ -3,6 +3,7 @@
 //! универсальной фабрики отрасль решает продукция шаблона.
 
 use di_core::{Building, Product, UnitKind, templates::Template, templates::TemplateGoods};
+use di_lang::Key;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Sector {
@@ -20,17 +21,17 @@ pub enum Sector {
 }
 
 impl Sector {
-    pub const LIST: &[(Self, &str)] = &[
-        (Self::All, "Все отрасли"),
-        (Self::Shops, "Магазины"),
-        (Self::Industry, "Промышленность"),
-        (Self::Transport, "Транспорт"),
-        (Self::Health, "Медицина"),
-        (Self::Farming, "Фермерство"),
-        (Self::Resources, "Добыча и лес"),
-        (Self::Estate, "Недвижимость"),
-        (Self::Science, "Наука"),
-        (Self::Finance, "Финансы"),
+    pub const LIST: &[(Self, Key)] = &[
+        (Self::All, Key("Все отрасли")),
+        (Self::Shops, Key("Магазины")),
+        (Self::Industry, Key("Промышленность")),
+        (Self::Transport, Key("Транспорт")),
+        (Self::Health, Key("Медицина")),
+        (Self::Farming, Key("Фермерство")),
+        (Self::Resources, Key("Добыча и лес")),
+        (Self::Estate, Key("Недвижимость")),
+        (Self::Science, Key("Наука")),
+        (Self::Finance, Key("Финансы")),
     ];
 
     /// Подходит ли здание (и шаблон, если строится готовое предприятие).

@@ -12,6 +12,7 @@ use crate::format::money;
 use crate::products::Product;
 use crate::transport::Carrier;
 use crate::units::UnitKind;
+use di_lang::{Phrase, phrase, price};
 
 /// На каких условиях автопарк возит чужие грузы.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -133,33 +134,37 @@ pub(crate) fn open_fleets(country: &Country, companies: &[Company]) -> OpenFleet
 }
 
 impl Company {
-    fn fleet_mut(&mut self, at: UnitRef) -> Result<&mut Unit, String> {
+    fn fleet_mut(&mut self, at: UnitRef) -> Result<&mut Unit, Phrase> {
         let unit = self.unit_mut(at).filter(|u| u.kind == UnitKind::Fleet);
-        unit.ok_or("Тарифы задаются в автопарке".into())
+        unit.ok_or(phrase!("Тарифы задаются в автопарке"))
     }
 
     /// Принимать ли заказы других компаний.
     pub fn open_fleet(&mut self, at: UnitRef, open: bool) -> Reply {
         self.fleet_mut(at)?.rental.open = open;
         Ok(if open {
-            "Автопарк принимает заказы других игроков".into()
+            phrase!("Автопарк принимает заказы других игроков")
         } else {
-            "Заказы других игроков больше не принимаются".into()
+            phrase!("Заказы других игроков больше не принимаются")
         })
     }
 
     /// Изменить тариф автопарка.
     pub fn set_tariff(&mut self, at: UnitRef, part: TariffPart, value: f64) -> Reply {
         let rental = &mut self.fleet_mut(at)?.rental;
-        let (field, Tariff { max, .. }, unit) = match part {
-            TariffPart::Km => (&mut rental.per_km, FREIGHT_KM, "км на машину"),
-            TariffPart::Kg => (&mut rental.per_kg, FREIGHT_KG, "кг"),
+        let (field, Tariff { max, .. }) = match part {
+            TariffPart::Km => (&mut rental.per_km, FREIGHT_KM),
+            TariffPart::Kg => (&mut rental.per_kg, FREIGHT_KG),
         };
         if !(0.0..=max).contains(&value) {
-            return Err(format!("Тариф — от 0 до {max}"));
+            return Err(phrase!("Тариф — от 0 до {max}", max));
         }
         *field = (value * 1000.0 + 0.5).floor() / 1000.0;
-        Ok(format!("Тариф: ${field:.3} за {unit}"))
+        let rate = price(*field, 3);
+        Ok(match part {
+            TariffPart::Km => phrase!("Тариф: {rate} за км на машину", rate),
+            TariffPart::Kg => phrase!("Тариф: {rate} за кг", rate),
+        })
     }
 
     /// Вечер владельца: доход за сегодняшние рейсы минус бензин из запаса автопарка.
@@ -184,11 +189,7 @@ impl Company {
         self.freight.earned += net;
         self.freight.kg += kg;
         self.freight.trips += trips;
-        self.notify(format!(
-            "Ваша транспортная компания: {trips} рейсов для других игроков, {} кг груза — доход {}",
-            kg.floor(),
-            money(net)
-        ));
+        self.notify(phrase!("Ваша транспортная компания: {trips} рейсов для других игроков, {kg} кг груза — доход {net}", trips, kg = kg.floor(), net = money(net)));
     }
 }
 
@@ -199,9 +200,9 @@ impl World {
     }
 
     /// Название транспортной компании для заказчиков.
-    pub fn fleet_name(&self, owner: CompanyId) -> Option<String> {
+    pub fn fleet_name(&self, owner: CompanyId) -> Option<Phrase> {
         let owner = self.companies.get(owner.index())?;
-        Some(format!("ТК «{}»", owner.name))
+        Some(phrase!("ТК «{owner}»", owner = &owner.name))
     }
 
     /// Записать владельцам рейсы, за которые заказчики уже заплатили. Бесплатный рейс занимает

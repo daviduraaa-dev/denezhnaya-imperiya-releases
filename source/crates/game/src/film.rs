@@ -6,6 +6,7 @@
 //! смотреть в начале и в конце (координаты города), участки через «;».
 //! `--film-looks office` или `bank` — все облики здания снаружи и внутри, с названиями.
 //! `--caption "Заголовок|пояснение"` — надпись пролёта, `--film-wait 5` — секунд до начала записи.
+//! Русские строки здесь для журнала разработчика, без перевода.
 
 use std::{
     collections::BTreeMap,
@@ -520,7 +521,7 @@ fn looks(
             Skin::Series(s) => (s.def().name, s.def().desc),
             Skin::Premium(p) => (p.def().name, p.def().desc),
         };
-        let note = if inside { "Внутри" } else { note };
+        let note = if inside { "Внутри" } else { note.ru() };
         *words = Caption {
             title: title.into(),
             note: note.into(),

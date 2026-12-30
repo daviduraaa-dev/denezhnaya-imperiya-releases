@@ -167,7 +167,9 @@ fn saves_keep_every_company_and_old_saves_open() {
     store.save(Slot::from_number(2).unwrap(), &g, &MAP).unwrap();
     let path = store.path(Slot::from_number(2).unwrap());
     let file = std::fs::read(&path).unwrap();
-    let data = &file[12..file.len() - 2];
+    let managers: Vec<_> = g.world.companies.iter().map(|c| &c.managers).collect();
+    let tail = 2 + postcard::to_allocvec(&managers).unwrap().len();
+    let data = &file[12..file.len() - tail];
     let mut old = b"DIWS".to_vec();
     old.extend(3u32.to_le_bytes());
     old.extend(crc32fast::hash(data).to_le_bytes());
@@ -254,7 +256,7 @@ fn wait<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
     }
 }
 
-fn reply(client: &Client) -> Result<String, String> {
+fn reply(client: &Client) -> Result<Phrase, Phrase> {
     wait("ответ хозяина", || match client.event() {
         Some(Event::Reply(r)) => Some(r),
         Some(Event::Closed(r)) => panic!("{r}"),
@@ -262,7 +264,7 @@ fn reply(client: &Client) -> Result<String, String> {
     })
 }
 
-fn closed(client: &Client) -> String {
+fn closed(client: &Client) -> Phrase {
     wait("конец партии", || match client.event() {
         Some(Event::Closed(r)) => Some(r),
         _ => None,
@@ -401,7 +403,7 @@ fn only_the_host_sets_the_speed() {
         // друг ни ускорить, ни остановить время не может
         for other in [Speed::Paused, Speed::Normal, Speed::Max] {
             bob.send(Command::Speed(other)).unwrap();
-            assert!(reply(&bob).unwrap_err().contains("только хозяин"));
+            assert!(reply(&bob).unwrap_err().ru().contains("только хозяин"));
         }
         assert_eq!(sim.snapshot().unwrap().pace.selected, speed);
     }
@@ -458,7 +460,7 @@ fn three_players_chat() {
     let show = |lines: &net::Lines| -> Vec<String> {
         let line = |l: &net::ChatLine| match &l.author {
             Some((_, name)) => format!("{name}: {}", l.text),
-            None => l.text.clone(),
+            None => l.text.ru(),
         };
         lines.iter().map(line).collect()
     };
@@ -497,7 +499,8 @@ fn three_players_chat() {
         let _ = vera.say(&format!("флуд {i}"));
     }
     wait("отказ", || {
-        vera.refusal().filter(|r| r.starts_with("Слишком часто"))
+        vera.refusal()
+            .filter(|r| r.ru().starts_with("Слишком часто"))
     });
     vera.send(Command::Prospect).unwrap();
     let _ = reply(&vera);

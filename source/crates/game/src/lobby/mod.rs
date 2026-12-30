@@ -17,6 +17,7 @@ use di_core::{
     settings::{MUSIC, SFX},
     setup::{self, Frequency, Lineup, Mode, Setup},
 };
+use di_lang::{Key, Lang, Phrase, phrase, tr};
 use serde::{Deserialize, Serialize};
 use slots::Catalog;
 use std::{
@@ -110,14 +111,20 @@ impl Quality {
     }
 
     /// Название и чем уровень отличается.
-    pub fn text(self) -> (&'static str, &'static str) {
+    pub fn text(self) -> (Key, Key) {
         match self {
-            Self::High => ("Высокое", "Детальные модели, отражения и сглаживание ×4"),
-            Self::Medium => ("Среднее", "Меньше деталей вдали, без сглаживания"),
-            Self::Low => ("Низкое", "Упрощённые здания и материалы, без теней"),
+            Self::High => (
+                Key("Высокое"),
+                Key("Детальные модели, отражения и сглаживание ×4"),
+            ),
+            Self::Medium => (Key("Среднее"), Key("Меньше деталей вдали, без сглаживания")),
+            Self::Low => (
+                Key("Низкое"),
+                Key("Упрощённые здания и материалы, без теней"),
+            ),
             Self::Minimal => (
-                "Минимальное",
-                "Самые простые модели, без уличных деталей и теней",
+                Key("Минимальное"),
+                Key("Самые простые модели, без уличных деталей и теней"),
             ),
         }
     }
@@ -131,6 +138,7 @@ impl Quality {
 /// Пункт настроек: одни и те же в меню и во время партии.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pref {
+    Language,
     Fullscreen,
     Resolution,
     Vsync,
@@ -147,6 +155,8 @@ pub enum Pref {
 #[derive(Resource, Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Preferences {
+    /// В настройках до версии с переводами его нет: такой игрок остаётся на русском.
+    pub language: Lang,
     size: usize,
     pub fullscreen: bool,
     pub quality: Quality,
@@ -166,6 +176,7 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            language: Lang::Ru,
             size: 0,
             fullscreen: false,
             quality: Quality::High,
@@ -182,10 +193,15 @@ impl Default for Preferences {
 
 impl Preferences {
     pub fn read() -> Self {
-        let mut p: Self = fs::read(prefs_path())
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        let mut p: Self = match fs::read(prefs_path()) {
+            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
+            // проверки без человека ищут русские надписи
+            Err(_) if std::env::args().any(|a| is_check(&a)) => Self::default(),
+            Err(_) => Self {
+                language: di_loader::sys::system_language(),
+                ..Self::default()
+            },
+        };
         p.size %= SIZES.len();
         p.music = p.music.min(100);
         p.effects = p.effects.min(100);
@@ -200,6 +216,11 @@ impl Preferences {
             && let Ok(q) = serde_json::from_value(serde_json::Value::String(q))
         {
             p.quality = q;
+        }
+        // `--lang en|fr|pt-BR|es|ru|long` — язык на один запуск
+        let lang = args.windows(2).find(|w| w[0] == "--lang");
+        if let Some(lang) = lang.and_then(|w| Lang::from_code(&w[1])) {
+            p.language = lang;
         }
         p
     }
@@ -246,6 +267,10 @@ impl Preferences {
     /// Следующее значение пункта, `step` — вперёд или назад.
     pub fn turn(&mut self, pref: Pref, step: i32) {
         match pref {
+            Pref::Language => {
+                let now = Lang::ALL.iter().position(|&l| l == self.language);
+                self.language = Lang::ALL[cycle(now.unwrap_or(0), Lang::ALL.len(), step)];
+            }
             Pref::Fullscreen => self.fullscreen ^= true,
             Pref::Resolution => self.size = cycle(self.size, SIZES.len(), step),
             Pref::Vsync => self.vsync ^= true,
@@ -264,34 +289,53 @@ impl Preferences {
 
     /// Пункты, которые сейчас на что-то влияют, с подписями.
     pub fn rows(self) -> Vec<(Pref, String)> {
-        let yes = |v| if v { "Вкл." } else { "Выкл." };
+        let yes = |v| if v { tr!("Вкл.") } else { tr!("Выкл.") };
         let (w, h) = self.size();
         let window = if self.fullscreen {
-            "Во весь экран"
+            tr!("Во весь экран")
         } else {
-            "Оконный режим"
+            tr!("Оконный режим")
         };
         let quality = self.quality.text().0;
-        let mut rows = vec![(Pref::Fullscreen, window.into())];
+        let language = tr!("Язык     {language}", language = self.language.name());
+        let mut rows = vec![(Pref::Language, language), (Pref::Fullscreen, window)];
         if !self.fullscreen {
-            rows.push((Pref::Resolution, format!("Окно     {w} × {h}")));
+            rows.push((Pref::Resolution, tr!("Окно     {w} × {h}", w, h)));
         }
         rows.push((
             Pref::Vsync,
-            format!("Вертикальная синхронизация    {}", yes(self.vsync)),
+            tr!(
+                "Вертикальная синхронизация    {vsync}",
+                vsync = yes(self.vsync)
+            ),
         ));
-        rows.push((Pref::Quality, format!("Качество графики     {quality}")));
+        rows.push((
+            Pref::Quality,
+            tr!("Качество графики     {quality}", quality),
+        ));
         if self.quality.detailed() {
-            rows.push((Pref::Shadows, format!("Тени     {}", yes(self.shadows))));
+            rows.push((
+                Pref::Shadows,
+                tr!("Тени     {shadows}", shadows = yes(self.shadows)),
+            ));
         }
-        rows.push((Pref::Sound, format!("Звук     {}", yes(self.sound))));
+        rows.push((
+            Pref::Sound,
+            tr!("Звук     {sound}", sound = yes(self.sound)),
+        ));
         if self.sound {
-            rows.push((Pref::Music, format!("Музыка  {} %", self.music)));
-            rows.push((Pref::Effects, format!("Звуки  {} %", self.effects)));
+            rows.push((Pref::Music, tr!("Музыка  {music} %", music = self.music)));
+            rows.push((
+                Pref::Effects,
+                tr!("Звуки  {effects} %", effects = self.effects),
+            ));
         }
         rows.push((
             Pref::Sensitivity,
-            format!("Чувствительность мыши     {} %", self.sensitivity),
+            tr!(
+                "Чувствительность мыши     {sensitivity} %",
+                sensitivity = self.sensitivity
+            ),
         ));
         rows
     }
@@ -352,6 +396,8 @@ enum Action {
     /// Следующая страница списка партий.
     Sheet,
     Pref(Pref),
+    /// Следующий язык прямо из главного меню: выбор сразу записан.
+    Language,
     Apply,
     Exit,
     Default,
@@ -386,6 +432,8 @@ impl Action {
                 | Self::BotCash
                 | Self::Good
                 | Self::Bad
+                | Self::Language
+                | Self::Pref(Pref::Language)
                 | Self::Pref(Pref::Music | Pref::Effects | Pref::Sensitivity)
         )
     }
@@ -415,6 +463,43 @@ fn louder(percent: u8, step: i32) -> u8 {
     cycle(usize::from(percent / 10), 11, step) as u8 * 10
 }
 
+/// Язык надписей на экране. Меняется — всё показанное пора написать заново.
+#[derive(Resource, Clone, Copy, PartialEq, Eq)]
+pub struct Spoken(pub Lang);
+
+/// Подключить переводы и включить язык игрока: до первого окна.
+pub fn speak(prefs: Preferences) {
+    di_lang::load_all();
+    di_lang::select(prefs.language);
+}
+
+/// В окне настроек язык виден сразу, до «Применить»; отмена возвращает прежний.
+fn follow_language(
+    prefs: Res<Preferences>,
+    lobby: Option<ResMut<Lobby>>,
+    mut spoken: ResMut<Spoken>,
+    mut window: Single<&mut Window, With<PrimaryWindow>>,
+) {
+    let lang = lobby.as_ref().map_or(prefs.language, |l| l.draft.language);
+    if spoken.0 == lang {
+        return;
+    }
+    di_lang::select(lang);
+    spoken.0 = lang;
+    if let Some(mut lobby) = lobby {
+        lobby.dirty = true;
+        window.title = if lobby.launcher.is_some() {
+            launcher_title()
+        } else {
+            tr!("Денежная империя")
+        };
+    }
+}
+
+pub fn launcher_title() -> String {
+    tr!("Денежная империя  ·  Искромир")
+}
+
 /// В меню нажата кнопка: мышью или с клавиатуры.
 #[derive(Message)]
 pub struct Chosen;
@@ -428,7 +513,7 @@ pub struct Lobby {
     page: Page,
     draft: Preferences,
     catalog: Option<Catalog>,
-    message: Option<String>,
+    message: Option<Phrase>,
     selected: usize,
     dirty: bool,
     root: Option<Entity>,
@@ -463,7 +548,7 @@ impl Lobby {
         }
     }
 
-    pub fn error(&mut self, reason: String) {
+    pub fn error(&mut self, reason: Phrase) {
         self.message = Some(reason);
         self.dirty = true;
     }
@@ -515,10 +600,16 @@ impl Plugin for LobbyPlugin {
         let prefs = Preferences::read();
         app.add_plugins(crate::icon::IconPlugin)
             .insert_resource(prefs)
+            .insert_resource(Spoken(prefs.language))
             .add_message::<Chosen>()
             .add_message::<bevy::input::keyboard::KeyboardInput>()
             .add_systems(PreUpdate, fit_ui)
             .add_systems(PostUpdate, finish::animate)
+            // в том же кадре, что и щелчок: меню рисуется уже на новом языке
+            .add_systems(
+                Update,
+                follow_language.after(interact).before(screen::render),
+            )
             .add_systems(
                 Update,
                 (
@@ -592,13 +683,13 @@ fn game_path() -> io::Result<PathBuf> {
     if !path.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
-            "Нет файла игры рядом с лаунчером. Соберите оба приложения.",
+            tr!("Нет файла игры рядом с лаунчером. Соберите оба приложения."),
         ));
     }
     if !assets_folder().join("models/catalog.json").is_file() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
-            "Не найдена папка assets с моделями",
+            tr!("Не найдена папка assets с моделями"),
         ));
     }
     Ok(path)
@@ -709,13 +800,13 @@ fn interact(
         Action::Run if !lobby.can_run() => {}
         // Загрузка обновления игре не мешает: остановится и потом продолжится с того же места.
         Action::Run if lobby.updates.as_mut().is_some_and(|u| !u.stop()) => {
-            lobby.message = Some("Ставим новую версию, подождите несколько секунд.".into());
+            lobby.message = Some(phrase!("Ставим новую версию, подождите несколько секунд."));
         }
         Action::Run => match launch() {
             Ok(()) => {
                 exit.write(AppExit::Success);
             }
-            Err(e) => lobby.message = Some(e.to_string()),
+            Err(e) => lobby.message = Some(e.into()),
         },
         Action::New => {
             lobby.setup = Setup::default();
@@ -821,9 +912,22 @@ fn interact(
             *f = Frequency::ALL[cycle(*f as usize, Frequency::ALL.len(), step)];
         }
         Action::Pref(pref) => lobby.draft.turn(pref, step),
+        Action::Language => {
+            lobby.draft.turn(Pref::Language, step);
+            *prefs = lobby.draft;
+            if let Err(e) = prefs.save() {
+                lobby.message = Some(phrase!(
+                    "Не удалось записать настройки. {reason}",
+                    reason = e
+                ));
+            }
+        }
         Action::Apply => {
             if let Err(e) = lobby.draft.save() {
-                lobby.message = Some(format!("Не удалось записать настройки. {e}"));
+                lobby.message = Some(phrase!(
+                    "Не удалось записать настройки. {reason}",
+                    reason = e
+                ));
                 return;
             }
             *prefs = lobby.draft;
@@ -1011,7 +1115,7 @@ mod tests {
         // без имени и адреса не пускает
         join(&mut app);
         let lobby = app.world().resource::<Lobby>();
-        assert_eq!(lobby.message.as_deref(), Some("Введите имя игрока"));
+        assert_eq!(lobby.message, Some(Key("Введите имя игрока").into()));
         app.world_mut().resource_mut::<Lobby>().network.profile.name = "Боб".into();
         for k in [KeyCode::ArrowUp, KeyCode::ArrowUp] {
             key(&mut app, k);
@@ -1072,6 +1176,8 @@ mod tests {
         lobby.go(Page::Settings);
         app.update();
         assert!(!app.world().resource::<Lobby>().can_run());
+        // первая строка — язык, а он общий с тестами, которые идут рядом
+        key(&mut app, KeyCode::ArrowDown);
         key(&mut app, KeyCode::Enter);
         assert_ne!(app.world().resource::<Lobby>().draft, saved);
         key(&mut app, KeyCode::Digit2);
@@ -1090,7 +1196,7 @@ mod tests {
         let mut saves: Vec<_> = [1, 2, 4, 5, 6, 7, 8]
             .map(|n| (slot(n), slots::ready(u64::from(n))))
             .into();
-        saves[1].1.game = Err("Файл повреждён".into());
+        saves[1].1.game = Err(Phrase::raw("Файл повреждён"));
         app.world_mut().resource_mut::<Lobby>().catalog = Some(Catalog::new(saves));
         app.update();
         key(&mut app, KeyCode::ArrowDown);

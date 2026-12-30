@@ -8,10 +8,11 @@ use di_core::{
     City, CityId, Country, Game,
     config::KM_PER_STUD,
     country::{Profile, Tier},
-    format::money,
 };
+use di_lang::{Key, Num, num, pieces, tr};
 
 use super::{Action, Contents, Item, Line, city_of_character};
+use crate::lines::money;
 use crate::lines::{Field, Tone};
 use crate::stickers::Sticker;
 
@@ -32,15 +33,15 @@ pub enum Sort {
 }
 
 impl Sort {
-    const COLUMNS: [(Self, &'static str); 8] = [
-        (Self::Name, "Город"),
-        (Self::Tier, "Размер"),
-        (Self::People, "Жители"),
-        (Self::Profile, "Профиль"),
-        (Self::Temp, "°C"),
-        (Self::Prices, "Цены"),
-        (Self::Land, "Земля"),
-        (Self::Distance, "От вас"),
+    const COLUMNS: [(Self, Key); 8] = [
+        (Self::Name, Key("Город")),
+        (Self::Tier, Key("Размер")),
+        (Self::People, Key("Жители")),
+        (Self::Profile, Key("Профиль")),
+        (Self::Temp, Key("°C")),
+        (Self::Prices, Key("Цены")),
+        (Self::Land, Key("Земля")),
+        (Self::Distance, Key("От вас")),
     ];
 
     /// Большие числа интереснее сверху, а имена и расстояния — по возрастанию.
@@ -50,7 +51,7 @@ impl Sort {
 }
 
 /// Ширина столбцов справочника.
-const WIDTHS: [f32; 8] = [174., 92., 88., 122., 48., 62., 82., 84.];
+const WIDTHS: [f32; 8] = [174., 92., 98., 112., 48., 62., 82., 84.];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct State {
@@ -165,13 +166,24 @@ impl State {
     pub fn shows(&self, city: &City) -> bool {
         self.tier.is_none_or(|t| t == city.tier)
             && self.profile.is_none_or(|p| p == city.profile)
-            && plain(&city.name).contains(&plain(self.query.trim()))
+            && plain(&city.name.to_string()).contains(&plain(self.query.trim()))
     }
 }
 
-/// «Ё» и «е» в поиске не различаются.
-fn plain(name: &str) -> String {
-    name.to_lowercase().replace('ё', "е")
+/// В поиске «ё» — это «е», а буквы с надстрочными знаками — как без них.
+pub(super) fn plain(name: &str) -> String {
+    let plain = |c| match c {
+        'ё' => 'е',
+        'á' | 'à' | 'â' | 'ã' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'í' | 'î' | 'ï' => 'i',
+        'ó' | 'ô' | 'õ' => 'o',
+        'ú' | 'ù' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        'ñ' => 'n',
+        c => c,
+    };
+    name.to_lowercase().chars().map(plain).collect()
 }
 
 fn following<T: Copy + PartialEq>(all: &[T], now: Option<T>) -> Option<T> {
@@ -180,8 +192,8 @@ fn following<T: Copy + PartialEq>(all: &[T], now: Option<T>) -> Option<T> {
 }
 
 /// Число с пробелами: `1 234 567`.
-fn count(n: f64) -> String {
-    money(n).trim_start_matches('$').into()
+fn count(n: f64) -> Num {
+    pieces(n)
 }
 
 fn km(country: &Country, a: CityId, b: CityId) -> f64 {
@@ -199,10 +211,15 @@ pub fn list(country: &Country, game: &Game, state: &State) -> Vec<CityId> {
     found.sort_by(|&a, &b| {
         let (x, y) = (country.city(a), country.city(b));
         let order = match state.sort {
-            Sort::Name => plain(&x.name).cmp(&plain(&y.name)),
+            Sort::Name => plain(&x.name.to_string()).cmp(&plain(&y.name.to_string())),
             Sort::Tier => x.tier.cmp(&y.tier),
             Sort::People => people(a).total_cmp(&people(b)),
-            Sort::Profile => x.profile.def().name.cmp(y.profile.def().name),
+            Sort::Profile => x
+                .profile
+                .def()
+                .name
+                .to_string()
+                .cmp(&y.profile.def().name.to_string()),
             Sort::Temp => x.climate.temp.total_cmp(&y.climate.temp),
             Sort::Prices => x.price_index.total_cmp(&y.price_index),
             Sort::Land => x.land_base.total_cmp(&y.land_base),
@@ -225,55 +242,54 @@ pub fn contents(country: &Country, game: &Game, state: &State) -> Contents {
 
 fn catalog(country: &Country, game: &Game, state: &State) -> Vec<Line> {
     let here = city_of_character(game, country);
-    let tier = state.tier.map_or("все", |t| t.def().name);
-    let profile = state
-        .profile
-        .map_or("все".into(), |p| p.def().name.to_lowercase());
+    let tier = state.tier.map_or(tr!("все##размеры городов"), |t| {
+        t.def().name.to_string()
+    });
+    let profile = state.profile.map_or(tr!("все##профили городов"), |p| {
+        p.def().name.to_lowercase()
+    });
     let button = |t: String, deed, tone| -> Item { (t, Action::City(deed), tone) };
     let mut out = vec![
         Line::Row(vec![
             button(
-                "Справочник".into(),
+                tr!("Справочник"),
                 Deed::Map(false),
                 Tone::chosen(!state.map),
             ),
             button(
-                "Карта страны".into(),
+                tr!("Карта страны"),
                 Deed::Map(true),
                 Tone::chosen(state.map),
             ),
         ]),
         Line::Field {
-            label: "Поиск:".into(),
+            label: tr!("Поиск:"),
             field: Field::CitySearch,
             value: state.query.clone(),
             presets: vec![
                 button(
-                    format!("Размер: {tier}"),
+                    tr!("Размер: {tier}", tier),
                     Deed::NextTier,
                     Tone::chosen(state.tier.is_some()),
                 ),
                 button(
-                    format!("Профиль: {profile}"),
+                    tr!("Профиль: {profile}", profile),
                     Deed::NextProfile,
                     Tone::chosen(state.profile.is_some()),
                 ),
-                button("Сбросить".into(), Deed::Reset, Tone::Plain),
+                button(tr!("Сбросить"), Deed::Reset, Tone::Plain),
             ],
         },
     ];
     let found = list(country, game, state);
     if found.is_empty() {
-        out.push(Line::Note(
-            "Таких городов нет. Измените поиск или отбор.".into(),
-        ));
+        out.push(Line::Note(tr!(
+            "Таких городов нет. Измените поиск или отбор."
+        )));
         return out;
     }
     if state.map {
-        out.push(Line::Note(format!(
-            "Городов: {}. Точка тем больше, чем больше жителей. Рамка: красная — выбран, белая — вы здесь, золотая — ваши здания. Колесо — масштаб, левая кнопка — двигать карту.",
-            found.len()
-        )));
+        out.push(Line::Note(tr!("Городов: {count}. Точка тем больше, чем больше жителей. Рамка: красная — выбран, белая — вы здесь, золотая — ваши здания. Колесо — масштаб, левая кнопка — двигать карту.", count = found.len())));
         return out;
     }
     let header = Sort::COLUMNS.map(|(sort, name)| {
@@ -295,17 +311,17 @@ fn catalog(country: &Country, game: &Game, state: &State) -> Vec<Line> {
     for &id in found.iter().skip(page * PAGE).take(PAGE) {
         let c = country.city(id);
         let distance = if id == here {
-            "вы здесь".into()
+            tr!("вы здесь")
         } else {
-            format!("{} км", count(km(country, here, id)))
+            tr!("{distance} км", distance = count(km(country, here, id)))
         };
         let cells = vec![
-            c.name.clone(),
+            c.name.to_string(),
             c.tier.def().name.into(),
-            count(game.world.cities.get(id).people()),
+            count(game.world.cities.get(id).people()).to_string(),
             c.profile.def().name.into(),
             format!("{}", c.climate.temp),
-            format!("×{:.2}", c.price_index),
+            format!("×{}", num(c.price_index, 2)),
             money(c.land_base),
             distance,
         ];
@@ -319,15 +335,16 @@ fn catalog(country: &Country, game: &Game, state: &State) -> Vec<Line> {
     }
     out.push(Line::Row(vec![
         button(
-            "‹  Назад".into(),
+            tr!("‹  Назад"),
             Deed::Page((page + pages - 1) % pages),
             Tone::Plain,
         ),
         button(
-            format!(
-                "Страница {} / {pages}  ·  городов {}  ·  Дальше  ›",
-                page + 1,
-                found.len()
+            tr!(
+                "Страница {page} / {pages}  ·  городов {count}  ·  Дальше  ›",
+                page = page + 1,
+                pages,
+                count = found.len()
             ),
             Deed::Page((page + 1) % pages),
             Tone::Plain,
@@ -341,153 +358,156 @@ fn card(country: &Country, game: &Game, selected: Option<CityId>) -> Vec<Line> {
     let here = city_of_character(game, country);
     let Some(id) = selected else {
         return vec![
-            Line::Sticker(Sticker::City, Box::new(Line::Title("Город".into()))),
-            Line::Note("Выберите город в списке или на карте страны.".into()),
+            Line::Sticker(Sticker::City, Box::new(Line::Title(tr!("Город")))),
+            Line::Note(tr!("Выберите город в списке или на карте страны.")),
         ];
     };
     let c = country.city(id);
     let live = game.world.cities.get(id);
     let company = game.company();
     let port = if c.port {
-        " · морской порт"
+        tr!(" · морской порт")
     } else {
-        ""
+        String::new()
     };
     let mut out = vec![
         Line::Sticker(
             Sticker::profile(c.profile),
-            Box::new(Line::Title(c.name.clone())),
+            Box::new(Line::Title(c.name.clone().to_string())),
         ),
         Line::Text(format!(
             "{} · {}{port}",
             c.tier.def().name,
             c.profile.def().name.to_lowercase()
         )),
-        Line::Note(c.desc.clone()),
+        Line::Note(c.desc.clone().to_string()),
     ];
     let own = buildings(country, game)[id.index()];
     let place = if here == id {
-        "вы здесь".into()
+        tr!("вы здесь")
     } else {
-        format!("от вас {} км", count(km(country, here, id)))
+        tr!(
+            "от вас {distance} км",
+            distance = count(km(country, here, id))
+        )
     };
-    out.push(Line::Text(format!("Ваших зданий: {own} · {place}")));
+    out.push(Line::Text(tr!(
+        "Ваших зданий: {count} · {place}",
+        count = own,
+        place
+    )));
     out.push(Line::Button(
-        "Посмотреть город".into(),
+        tr!("Посмотреть город"),
         Action::City(Deed::View(id)),
         Tone::Go,
     ));
     if here == id {
-        out.push(Line::Note("Откроется карта города, где вы сейчас.".into()));
+        out.push(Line::Note(tr!("Откроется карта города, где вы сейчас.")));
     } else {
-        out.push(Line::Note(format!(
-        "Откроется карта: можно строить и управлять. Персонаж останется в городе {}, кнопка «К персонажу» вернёт к нему.",
-        country.city(here).name
-    )));
+        out.push(Line::Note(tr!("Откроется карта: можно строить и управлять. Персонаж останется в городе {city}, кнопка «К персонажу» вернёт к нему.", city = &country.city(here).name)));
         out.push(Line::Button(
-            "Переехать сюда".into(),
+            tr!("Переехать сюда"),
             Action::City(Deed::Travel(id)),
             Tone::Template,
         ));
-        out.push(Line::Note(
-            "Персонаж сразу окажется в этом городе. Переезд бесплатный.".into(),
-        ));
+        out.push(Line::Note(tr!(
+            "Персонаж сразу окажется в этом городе. Переезд бесплатный."
+        )));
     }
     out.extend([
-        Line::Text(format!(
-            "Жителей: {} · достаток ×{:.2} · цены ×{:.2}",
-            count(live.people()),
-            c.wealth,
-            c.price_index
+        Line::Text(tr!(
+            "Жителей: {people} · достаток ×{wealth} · цены ×{prices}",
+            people = count(live.people()),
+            wealth = num(c.wealth, 2),
+            prices = num(c.price_index, 2)
         )),
-        Line::Text(format!(
-            "Земля от {} · {}°C · влажность {}% · плодородие {}",
-            money(c.land_base),
-            c.climate.temp,
-            c.climate.humidity,
-            c.climate.fertility
+        Line::Text(tr!(
+            "Земля от {price} · {temperature}°C · влажность {humidity}% · плодородие {fertility}",
+            price = money(c.land_base),
+            temperature = c.climate.temp,
+            humidity = c.climate.humidity,
+            fertility = c.climate.fertility
         )),
-        Line::Text(format!(
-            "Безработица {:.1}% · средняя зарплата {}/мес",
-            live.unemployment * 100.0,
-            money(live.wage)
+        Line::Text(tr!(
+            "Безработица {unemployment}% · средняя зарплата {wage}/мес",
+            unemployment = num(live.unemployment * 100.0, 1),
+            wage = money(live.wage)
         )),
     ]);
     let skill = match live.qualification {
-        q if q >= 55.0 => "быстрее",
-        q if q <= 45.0 => "медленнее",
-        _ => "обычный",
+        q if q >= 55.0 => tr!("быстрее"),
+        q if q <= 45.0 => tr!("медленнее"),
+        _ => tr!("обычный"),
     };
     let taste = match live.age {
-        a if a <= 36.0 => "тянутся охотно",
-        a if a >= 44.0 => "относятся настороженно",
-        _ => "относятся спокойно",
+        a if a <= 36.0 => tr!("тянутся охотно"),
+        a if a >= 44.0 => tr!("относятся настороженно"),
+        _ => tr!("относятся спокойно"),
     };
-    out.push(Line::Note(format!(
-        "Средняя квалификация {:.0} — рост навыков у вас {skill}. Средний возраст {:.1} — к новинкам {taste}.",
-        live.qualification, live.age
-    )));
+    out.push(Line::Note(tr!("Средняя квалификация {qualification} — рост навыков у вас {speed}. Средний возраст {age} — к новинкам {attitude}.", qualification = num(live.qualification, 0), speed = skill, age = num(live.age, 1), attitude = taste)));
     let growth = live.birth - live.death + live.migration;
-    let year = format!(
-        "За год: рождаемость {:.2}% · смертность {:.2}% · миграция {:+.2}% · итого {:+.2}%",
-        live.birth * 100.0,
-        live.death * 100.0,
-        live.migration * 100.0,
-        growth * 100.0
+    let year = tr!(
+        "За год: рождаемость {birth}% · смертность {death}% · миграция {migration}% · итого {growth}%",
+        birth = num(live.birth * 100.0, 2),
+        death = num(live.death * 100.0, 2),
+        migration = num(live.migration * 100.0, 2).plus(),
+        growth = num(growth * 100.0, 2).plus()
     );
     out.push(if growth < 0.0 {
         Line::Bad(year)
     } else {
         Line::Good(year)
     });
-    out.push(Line::Note(format!(
-        "Медицина {:.0}/100: государственная {:.0} · частная {:.0}",
-        live.medicine, live.state_medicine, live.private_medicine
+    out.push(Line::Note(tr!(
+        "Медицина {medicine}/100: государственная {state} · частная {private}",
+        medicine = num(live.medicine, 0),
+        state = num(live.state_medicine, 0),
+        private = num(live.private_medicine, 0)
     )));
     if live.economy < 1.0 {
-        out.push(Line::Bad(format!(
-            "После коллапса чёрного рынка: экономика {}% от нормы, восстанавливается",
-            (live.economy * 100.0).floor()
+        out.push(Line::Bad(tr!(
+            "После коллапса чёрного рынка: экономика {economy}% от нормы, восстанавливается",
+            economy = (live.economy * 100.0).floor()
         )));
     }
     if live.birth_bonus > 0.0 {
-        out.push(Line::Good(
-            "Мера правительства: выплаты семьям, рождаемость выше".into(),
-        ));
+        out.push(Line::Good(tr!(
+            "Мера правительства: выплаты семьям, рождаемость выше"
+        )));
     } else if live.birth_bonus < 0.0 {
-        out.push(Line::Bad(
-            "Мера правительства: урезан бюджет роддомов, рождаемость ниже".into(),
-        ));
+        out.push(Line::Bad(tr!(
+            "Мера правительства: урезан бюджет роддомов, рождаемость ниже"
+        )));
     }
     for campaign in game.world.cities.campaigns_in(id) {
         out.push(super::news::campaign_line(country, game, campaign));
     }
     // о скрытом месторождении карточка молчит, пока его не нашла разведка игрока
-    let mut ores: Vec<&str> = Vec::new();
+    let mut ores: Vec<String> = Vec::new();
     for &d in &c.deposits {
         let deposit = country.deposit(d);
-        let name = deposit.resource.def().name;
+        let name = deposit.resource.def().name.to_string();
         if company.knows(country, d) && !ores.contains(&name) {
             ores.push(name);
         }
     }
     let ores = if ores.is_empty() {
-        "не разведаны".into()
+        tr!("не разведаны")
     } else {
         ores.join(", ")
     };
-    out.push(Line::Text(format!("Недра: {ores}")));
+    out.push(Line::Text(tr!("Недра: {ores}", ores)));
     let firms: Vec<_> = c
         .firms
         .iter()
-        .map(|&f| country.firm(f).name.as_str())
+        .map(|&f| country.firm(f).name.to_string())
         .collect();
     let firms = if firms.is_empty() {
-        "нет".into()
+        tr!("нет")
     } else {
         firms.join(", ")
     };
-    out.push(Line::Note(format!("Фирмы: {firms}")));
+    out.push(Line::Note(tr!("Фирмы: {firms}", firms)));
     out
 }
 

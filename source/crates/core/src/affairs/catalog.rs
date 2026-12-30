@@ -1,13 +1,16 @@
 //! Отрасли и устройство ивентов. Сами ивенты — в [`super::industries`] и [`super::services`].
+//!
+//! Перевод: все строки этого файла — ключи.
 
 use super::{industries as i, services as s};
 use crate::products::Industry;
+use di_lang::Key;
 
 #[derive(Debug)]
 pub struct EventDef {
-    pub name: &'static str,
+    pub name: Key,
     pub good: bool,
-    pub story: &'static str,
+    pub story: Key,
     pub choices: &'static [Choice],
 }
 
@@ -40,7 +43,7 @@ impl EventDef {
 /// Ответ на ивент. Деньги везде — в процентах среднего месячного оборота.
 #[derive(Debug)]
 pub struct Choice {
-    pub label: &'static str,
+    pub label: Key,
     /// Платится сразу.
     pub cost: f64,
     /// Шанс удачи в процентах; 100 — исход известен заранее.
@@ -51,7 +54,7 @@ pub struct Choice {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Outcome {
-    pub text: &'static str,
+    pub text: Key,
     pub reputation: f64,
     /// Доход, а меньше нуля — расход.
     pub money: f64,
@@ -76,9 +79,9 @@ pub(super) const fn good(
     choices: &'static [Choice],
 ) -> EventDef {
     EventDef {
-        name,
+        name: Key(name),
         good: true,
-        story,
+        story: Key(story),
         choices,
     }
 }
@@ -89,9 +92,9 @@ pub(super) const fn bad(
     choices: &'static [Choice],
 ) -> EventDef {
     EventDef {
-        name,
+        name: Key(name),
         good: false,
-        story,
+        story: Key(story),
         choices,
     }
 }
@@ -109,7 +112,7 @@ pub(super) const fn odds(
     bad: Outcome,
 ) -> Choice {
     Choice {
-        label,
+        label: Key(label),
         cost,
         chance,
         good,
@@ -119,7 +122,7 @@ pub(super) const fn odds(
 
 pub(super) const fn out(reputation: f64, text: &'static str) -> Outcome {
     Outcome {
-        text,
+        text: Key(text),
         reputation,
         money: 0.0,
         brand: 0.0,
@@ -140,7 +143,7 @@ impl Outcome {
 
 #[derive(Debug)]
 pub struct SectorDef {
-    pub name: &'static str,
+    pub name: Key,
     /// Шанс ивента в день у акционерного общества: чем чаще проверки, тем выше.
     pub chance: f64,
     events: &'static [EventDef],
@@ -148,7 +151,7 @@ pub struct SectorDef {
 
 const fn sector(name: &'static str, chance: f64, events: &'static [EventDef]) -> SectorDef {
     SectorDef {
-        name,
+        name: Key(name),
         chance,
         events,
     }

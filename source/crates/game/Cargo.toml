@@ -18,6 +18,7 @@ path = "src/launcher.rs"
 
 [dependencies]
 di_core = { path = "../core" }
+di_lang = { path = "../lang" }
 # Обновление из лаунчера.
 di_loader = { path = "../loader" }
 # Модели читаются своим кодом в фоне: из них сразу собираются меши кусков города.

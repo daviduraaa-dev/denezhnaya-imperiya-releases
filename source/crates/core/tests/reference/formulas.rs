@@ -110,12 +110,12 @@ fn building_formulas() {
 #[test]
 fn money_and_dates() {
     for row in formula("money") {
-        assert_eq!(format::money(num(&row[0])), row[1], "{row:?}");
+        assert_eq!(format::money(num(&row[0])).to_string(), row[1], "{row:?}");
     }
     for row in formula("date") {
-        assert_eq!(format::date(int(&row[0])), row[1], "{row:?}");
+        assert_eq!(format::date(int(&row[0])).to_string(), row[1], "{row:?}");
     }
-    assert_eq!(format::money(f64::INFINITY), "$inf");
+    assert_eq!(format::money(f64::INFINITY).to_string(), "$inf");
 }
 
 #[test]
@@ -124,12 +124,12 @@ fn research_stages() {
         let line = Line::from_key(text(&row[0])).unwrap();
         let stage = int(&row[1]);
         exact(line.stage_cost(stage), &row[2], &row);
-        assert_eq!(line.stage_name(stage), row[3], "{row:?}");
+        assert_eq!(line.stage_name(stage).ru(), row[3], "{row:?}");
         let mut stages = line.def().stages.iter();
         let own = (stage > 0).then(|| stages.nth(stage as usize - 1));
         let described = own
             .flatten()
-            .map_or(String::new(), |s| s.effects.describe());
+            .map_or(String::new(), |s| s.effects.describe().ru());
         assert_eq!(described, row[4], "{row:?}");
         let e = line.effects(stage);
         let got = [e.quality, e.output, e.cost, e.price, e.clients, e.risk];
@@ -177,7 +177,7 @@ fn research_effects_on_products() {
     for row in formula("industry") {
         let line = Line::first_of(Industry::from_key(text(&row[0]))).unwrap();
         assert_eq!(line.key(), row[1], "{row:?}");
-        assert_eq!(line.industry_name(), row[2], "{row:?}");
+        assert_eq!(line.industry_name().ru(), row[2], "{row:?}");
     }
 }
 

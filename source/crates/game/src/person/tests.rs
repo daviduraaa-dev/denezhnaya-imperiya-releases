@@ -80,6 +80,7 @@ fn cannot_fall_through_or_walk_out_of_any_room() {
             })
             .collect();
         let kit = room_kit(&RoomKey {
+            lang: di_lang::current(),
             building: di_core::BuildingId(0),
             kind: b,
             units,
@@ -128,6 +129,7 @@ fn every_skin_dresses_the_room_without_new_walls() {
     for &b in Building::ALL {
         let room = |skin| {
             room_kit(&RoomKey {
+                lang: di_lang::current(),
                 building: di_core::BuildingId(0),
                 kind: b,
                 units: Vec::new(),

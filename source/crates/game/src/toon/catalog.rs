@@ -1,4 +1,5 @@
 //! Каталог видов `assets/models/catalog.json`: поля описаны в `assets/models/README.md`.
+//! Русские строки здесь для журнала разработчика, без перевода.
 
 use std::{
     collections::{BTreeMap, HashMap},

@@ -237,7 +237,7 @@ fn buildings_match() {
         let value = record(json!({
             "name": def.name,
             "need": set(def.need, 0.0),
-            "perks": set(def.perks, ""),
+            "perks": set(def.perks.ru(), ""),
             "next": s.next().map(CompanyStage::key),
         }));
         (s.key(), value)
@@ -307,7 +307,7 @@ fn research_lines_match() {
         hard.insert(line.key().into(), json!(def.hard));
         let stages = def.stages.iter().map(|s| {
             if s.breakthrough != 1.0 {
-                breakthroughs.insert(s.name.into(), json!(s.breakthrough));
+                breakthroughs.insert(s.name.ru().into(), json!(s.breakthrough));
             }
             let e = &s.effects;
             record(json!({
@@ -419,7 +419,7 @@ fn cosmetics_match() {
         };
         record(json!({
             "id": item.key,
-            "name": item.name,
+            "name": item.name.ru(),
             "price": item.price,
             "kind": kind,
             "series": series,

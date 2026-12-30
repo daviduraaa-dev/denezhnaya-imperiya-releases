@@ -6,6 +6,7 @@
 
 use bevy::math::Vec3;
 use di_core::{Building, Product, UnitKind};
+use di_lang::tr;
 use std::f32::consts::FRAC_PI_2;
 
 use super::shapes::{Frame, Kit, lerp, rgb};
@@ -552,7 +553,7 @@ fn manufacture(k: &mut Kit, o: Frame, building: Building) {
         0.0,
         2.6,
         1.4,
-        "ТЕХКАРТА",
+        tr!("ТЕХКАРТА"),
         rgb(250, 250, 250),
         rgb(40, 60, 120),
         false,
@@ -867,7 +868,7 @@ fn research(k: &mut Kit, o: Frame, building: Building) {
             -1.2,
             5.0,
             1.6,
-            "ИНДЕКС +1,8%",
+            tr!("ИНДЕКС +1,8%"),
             rgb(20, 30, 50),
             rgb(80, 220, 160),
             false,
@@ -1155,7 +1156,7 @@ fn lending(k: &mut Kit, o: Frame) {
         -2.4,
         4.0,
         1.0,
-        "ЗАЯВКИ",
+        tr!("ЗАЯВКИ"),
         rgb(30, 50, 90),
         rgb(255, 255, 255),
         false,
@@ -1244,7 +1245,7 @@ fn mortgage(k: &mut Kit, o: Frame) {
         -2.0,
         4.4,
         1.2,
-        "ОЦЕНКА $/м²",
+        tr!("ОЦЕНКА $/м²"),
         rgb(240, 240, 240),
         rgb(40, 90, 60),
         false,

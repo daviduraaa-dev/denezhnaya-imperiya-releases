@@ -1,6 +1,7 @@
 //! Маржинальный кредит и денежный расчёт опционов.
 
 use super::*;
+use di_lang::{Key, money, phrase};
 
 pub const MARGIN_MAX: f64 = 0.5;
 pub const MARGIN_CALL: f64 = 0.3;
@@ -23,19 +24,22 @@ impl World {
     pub fn repay_margin(&mut self, id: CompanyId, amount: f64) -> Reply {
         let c = &mut self.companies[id.index()];
         if c.portfolio.margin <= 0.0 {
-            return Err("Маржинального долга нет".into());
+            return Err(phrase!("Маржинального долга нет"));
         }
         if !amount.is_finite() || amount <= 0.0 {
-            return Err("Неверная сумма".into());
+            return Err(phrase!("Неверная сумма"));
         }
         let pay = amount.min(c.portfolio.margin).min(c.cash);
         if pay <= 0.0 {
-            return Err("Не хватает денег".into());
+            return Err(phrase!("Не хватает денег"));
         }
         c.cash -= pay;
         c.portfolio.margin -= pay;
         self.exchange.cash += pay;
-        Ok(format!("Маржинальный долг погашен на {}", money(pay)))
+        Ok(phrase!(
+            "Маржинальный долг погашен на {pay}",
+            pay = money(pay)
+        ))
     }
 
     pub(super) fn service_margin(&mut self, id: CompanyId) {
@@ -104,9 +108,9 @@ impl World {
             self.exchange.cash += p.margin;
             p.margin = 0.0;
         }
-        c.notify(format!(
-            "Биржа: маржин-колл, акции проданы на {}",
-            money(sold)
+        c.notify(phrase!(
+            "Биржа: маржин-колл, акции проданы на {sold}",
+            sold = money(sold)
         ));
         true
     }
@@ -124,16 +128,16 @@ impl World {
             .exchange
             .listings
             .get(&stock)
-            .ok_or("Компания не найдена")?;
+            .ok_or(Key("Компания не найдена"))?;
         if !OPTION_DAYS.contains(&days) || !OPTION_STRIKES.contains(&multiple) {
-            return Err("Неверный страйк или срок".into());
+            return Err(phrase!("Неверный страйк или срок"));
         }
         if !(1..=100_000).contains(&count) {
-            return Err("От 1 до 100 000 акций".into());
+            return Err(phrase!("От 1 до 100 000 акций"));
         }
         let c = &mut self.companies[id.index()];
         if c.portfolio.options.len() >= 10 {
-            return Err("Не больше 10 опционов".into());
+            return Err(phrase!("Не больше 10 опционов"));
         }
         let strike = round2(listing.price * multiple);
         let premium = kind.premium(
@@ -143,7 +147,10 @@ impl World {
             volatility(&listing.history),
         ) * f64::from(count);
         if premium <= 0.0 || c.cash < premium {
-            return Err(format!("Премия {} — не хватает денег", money(premium)));
+            return Err(phrase!(
+                "Премия {premium} — не хватает денег",
+                premium = money(premium)
+            ));
         }
         c.cash -= premium;
         self.exchange.cash += premium;
@@ -156,10 +163,11 @@ impl World {
             expires,
             premium,
         });
-        Ok(format!(
-            "Опцион на {count} акций, страйк {}, премия {}",
-            px(strike),
-            money(premium)
+        Ok(phrase!(
+            "Опцион на {count} акций, страйк {strike}, премия {premium}",
+            count,
+            strike = px(strike),
+            premium = money(premium)
         ))
     }
 
@@ -174,7 +182,10 @@ impl World {
                 c.portfolio.options.remove(i);
                 c.cash += pay;
                 self.exchange.cash -= pay;
-                c.notify(format!("Биржа: опцион исполнен, выплата {}", money(pay)));
+                c.notify(phrase!(
+                    "Биржа: опцион исполнен, выплата {pay}",
+                    pay = money(pay)
+                ));
             }
         }
     }

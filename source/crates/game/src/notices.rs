@@ -3,6 +3,7 @@
 
 use bevy::prelude::*;
 use di_core::economy::NewsItem;
+use di_lang::{Lang, Phrase, phrase};
 
 use crate::city::simulation::{ActionReply, Current};
 use crate::hud::HEIGHT;
@@ -33,7 +34,7 @@ impl Plugin for NoticesPlugin {
 
 #[derive(Clone, Debug, PartialEq)]
 struct Notice {
-    text: String,
+    text: Phrase,
     color: Color,
 }
 
@@ -44,7 +45,7 @@ struct Feed {
 }
 
 impl Feed {
-    fn push(&mut self, text: String, color: Color, now: f32) {
+    fn push(&mut self, text: Phrase, color: Color, now: f32) {
         let notice = Notice { text, color };
         self.list.retain(|(n, _)| *n != notice);
         self.list.push((notice, now + LIFE));
@@ -64,7 +65,7 @@ fn fresh<'a, T: PartialEq>(old: &[T], new: &'a [T]) -> &'a [T] {
 }
 
 /// Прошлые сообщения компании и новости страны.
-type Seen = Option<(Vec<String>, Vec<NewsItem>)>;
+type Seen = Option<(Vec<Phrase>, Vec<NewsItem>)>;
 
 #[allow(clippy::too_many_arguments)]
 fn collect(
@@ -110,7 +111,7 @@ fn collect(
         }
         if older != news {
             for item in fresh(older, news) {
-                feed.push(format!("Новости: {}", item.text), GOLD, now);
+                feed.push(phrase!("Новости: {text}", text = &item.text), GOLD, now);
             }
             older.clone_from(news);
         }
@@ -129,7 +130,7 @@ fn draw(
     font: Option<Res<UiFont>>,
     time: Res<Time<Real>>,
     old: Query<Entity, With<Root>>,
-    mut drawn: Local<Vec<Notice>>,
+    mut drawn: Local<(Vec<Notice>, Lang)>,
 ) {
     let now = time.elapsed_secs();
     if feed.list.iter().any(|(_, until)| *until <= now) {
@@ -137,13 +138,14 @@ fn draw(
     }
     let Some(font) = font else { return };
     let next: Vec<_> = feed.list.iter().map(|(n, _)| n.clone()).collect();
+    let next = (next, di_lang::current());
     if *drawn == next {
         return;
     }
     for e in &old {
         commands.entity(e).despawn();
     }
-    if !next.is_empty() {
+    if !next.0.is_empty() {
         commands
             .spawn((
                 Root,
@@ -162,7 +164,7 @@ fn draw(
                 UiTransform::from_translation(Val2::percent(-50.0, 0.0)),
             ))
             .with_children(|p| {
-                for n in &next {
+                for n in &next.0 {
                     p.spawn(text(&font.0, &n.text, 14., n.color));
                 }
             });
@@ -188,9 +190,9 @@ mod tests {
     fn repeated_and_old_lines_give_way() {
         let mut feed = Feed::default();
         for n in [0, 1, 2, 3, 4, 2] {
-            feed.push(n.to_string(), GREEN, 0.0);
+            feed.push(Phrase::raw(n.to_string()), GREEN, 0.0);
         }
-        let texts: Vec<_> = feed.list.iter().map(|(n, _)| n.text.as_str()).collect();
+        let texts: Vec<_> = feed.list.iter().map(|(n, _)| n.text.to_string()).collect();
         assert_eq!(texts, ["1", "3", "4", "2"]);
     }
 }

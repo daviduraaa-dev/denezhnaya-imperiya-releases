@@ -3,6 +3,7 @@
 //! Лаунчер заменяет и собственный exe: Windows даёт переименовать запущенный файл, поэтому
 //! прежний отодвигается, новый встаёт на его место и открывается вместо него.
 use super::{screen::*, *};
+use di_lang::{Key, Phrase, num, phrase, tr};
 use di_loader::update::{self, LAUNCHER, Meter, Release, Stage, megabytes, show_version};
 use std::{
     mem,
@@ -21,16 +22,16 @@ enum State {
     Checking,
     Current,
     /// Не удалось узнать о новой версии: например, нет сети.
-    Unknown(String),
+    Unknown(Phrase),
     Ready,
     Loading(Stage),
-    Failed(String),
+    Failed(Phrase),
 }
 
 enum News {
-    Checked(Result<Option<Found>, String>),
+    Checked(Result<Option<Found>, Phrase>),
     Stage(Stage),
-    Done(Result<(), String>),
+    Done(Result<(), Phrase>),
 }
 
 #[derive(Clone)]
@@ -58,7 +59,7 @@ pub(super) struct Updates {
     found: Option<Found>,
     meter: Meter,
     /// «45 из 127 МБ» и скорость.
-    amount: String,
+    amount: Phrase,
     /// Сама начинает не больше раза за запуск: после отмены или ошибки решает игрок.
     tried: bool,
     /// Лаунчер только что обновился.
@@ -73,7 +74,7 @@ impl Updates {
             state: State::Off,
             found: None,
             meter: Meter::default(),
-            amount: String::new(),
+            amount: Phrase::EMPTY,
             tried: false,
             updated: std::env::args().any(|arg| arg == UPDATED),
             desk: Arc::default(),
@@ -97,7 +98,7 @@ impl Updates {
         };
         self.tried = true;
         self.meter = Meter::default();
-        self.amount = "Соединяемся с сервером".into();
+        self.amount = phrase!("Соединяемся с сервером");
         self.state = State::Loading(Stage::Download(0));
         self.begin(move |dir, desk| {
             let mut report = |stage| {
@@ -174,16 +175,19 @@ impl Updates {
         let version = self.found.as_ref().map(|f| show_version(f.release.version));
         let version = version.unwrap_or_default();
         match &self.state {
-            State::Ready => format!("Вышла версия {version}"),
-            State::Loading(Stage::Download(_)) => format!("Скачиваем версию {version}"),
-            State::Loading(Stage::Unpack(_)) => "Распаковываем обновление".into(),
-            State::Loading(Stage::Swap) => "Ставим новую версию".into(),
-            State::Failed(_) => format!("Версия {version} не установлена"),
-            _ if self.updated => format!("Установлена версия {}", env!("CARGO_PKG_VERSION")),
-            State::Checking => "Проверяем обновления".into(),
-            State::Current => "У вас последняя версия".into(),
-            State::Unknown(_) => "Не удалось узнать об обновлениях".into(),
-            State::Off => format!("Версия {}", env!("CARGO_PKG_VERSION")),
+            State::Ready => tr!("Вышла версия {version}", version),
+            State::Loading(Stage::Download(_)) => tr!("Скачиваем версию {version}", version),
+            State::Loading(Stage::Unpack(_)) => tr!("Распаковываем обновление"),
+            State::Loading(Stage::Swap) => tr!("Ставим новую версию"),
+            State::Failed(_) => tr!("Версия {version} не установлена", version),
+            _ if self.updated => tr!(
+                "Установлена версия {version}",
+                version = env!("CARGO_PKG_VERSION")
+            ),
+            State::Checking => tr!("Проверяем обновления"),
+            State::Current => tr!("У вас последняя версия"),
+            State::Unknown(_) => tr!("Не удалось узнать об обновлениях"),
+            State::Off => tr!("Версия {version}", version = env!("CARGO_PKG_VERSION")),
         }
     }
 
@@ -192,33 +196,36 @@ impl Updates {
             State::Ready => {
                 let size = self.found.as_ref().map_or(0, |f| f.release.size);
                 let size = megabytes(size);
-                format!("Скачать {size:.0} МБ. Партии и настройки останутся.")
+                tr!(
+                    "Скачать {size} МБ. Партии и настройки останутся.",
+                    size = num(size, 0)
+                )
             }
             // Скорость в загрузчике на своей строке, здесь — рядом.
-            State::Loading(Stage::Download(_)) => self.amount.replace('\n', "   ·   "),
-            State::Loading(Stage::Unpack(_)) => "Осталось совсем немного".into(),
-            State::Loading(Stage::Swap) => "Лаунчер сейчас откроется заново".into(),
-            State::Failed(text) => text.clone(),
-            State::Unknown(text) => format!("{text} Играть можно и без этого."),
-            _ if self.updated => "Партии и настройки на месте.".into(),
+            State::Loading(Stage::Download(_)) => self.amount.to_string().replace('\n', "   ·   "),
+            State::Loading(Stage::Unpack(_)) => tr!("Осталось совсем немного"),
+            State::Loading(Stage::Swap) => tr!("Лаунчер сейчас откроется заново"),
+            State::Failed(text) => text.to_string(),
+            State::Unknown(text) => tr!("{reason} Играть можно и без этого.", reason = text),
+            _ if self.updated => tr!("Партии и настройки на месте."),
             _ => String::new(),
         }
     }
 
     /// Кнопки уведомления (`home`) или страницы «Обновления».
-    fn buttons(&self, home: bool) -> Vec<(Action, &'static str, bool)> {
+    fn buttons(&self, home: bool) -> Vec<(Action, Key, bool)> {
         let main = match &self.state {
-            State::Ready => Some((Action::Update, "Обновить", true)),
-            State::Failed(_) => Some((Action::Update, "Повторить", true)),
+            State::Ready => Some((Action::Update, Key("Обновить"), true)),
+            State::Failed(_) => Some((Action::Update, Key("Повторить"), true)),
             State::Loading(Stage::Swap) => None,
-            State::Loading(_) => Some((Action::StopUpdate, "Остановить", false)),
+            State::Loading(_) => Some((Action::StopUpdate, Key("Остановить"), false)),
             State::Current | State::Unknown(_) if !home => {
-                Some((Action::CheckUpdate, "Проверить ещё раз", false))
+                Some((Action::CheckUpdate, Key("Проверить ещё раз"), false))
             }
             _ => None,
         };
         let changes = home && self.is_notable() && !matches!(self.state, State::Loading(_));
-        let changes = changes.then_some((Action::Page(Page::News), "Что нового", false));
+        let changes = changes.then_some((Action::Page(Page::News), Key("Что нового"), false));
         main.into_iter().chain(changes).collect()
     }
 
@@ -247,7 +254,7 @@ impl Drop for Updates {
     }
 }
 
-fn look(dir: &Path) -> Result<Option<Found>, String> {
+fn look(dir: &Path) -> Result<Option<Found>, Phrase> {
     update::tidy(dir);
     let site = update::site()?;
     let release = update::latest(&site)?;
@@ -330,8 +337,10 @@ pub(super) fn follow(
                     exit.write(AppExit::Success);
                 }
                 Err(e) => {
-                    updates.state =
-                        State::Failed(format!("Закройте лаунчер и откройте заново. {e}"));
+                    updates.state = State::Failed(phrase!(
+                        "Закройте лаунчер и откройте заново. {reason}",
+                        reason = e
+                    ));
                 }
             }
         }
@@ -451,7 +460,7 @@ impl Layout {
 
     /// Страница «Обновления»: состояние и список изменений.
     pub(super) fn updates(&mut self, p: &mut ChildSpawnerCommands, lobby: &Lobby) {
-        self.title(p, "Обновления");
+        self.title(p, tr!("Обновления"));
         if let Some(updates) = &lobby.updates {
             self.update_state(p, updates, false);
         }
@@ -461,11 +470,16 @@ impl Layout {
             None => own_changes(),
         };
         if !changes.is_empty() {
-            let heading = format!("Что нового в {}", show_version(version));
+            let heading = tr!("Что нового в {version}", version = show_version(version));
             p.spawn(label(heading, &self.font, 20., GOLD));
         }
         for line in changes {
-            p.spawn(label(format!("•  {line}"), &self.font, 16., IVORY));
+            p.spawn(label(
+                format!("•  {}", di_lang::translated(&line)),
+                &self.font,
+                16.,
+                IVORY,
+            ));
         }
     }
 }
@@ -514,7 +528,7 @@ mod tests {
             while !open(desk).cancelled {
                 thread::yield_now();
             }
-            News::Done(Err("Загрузка остановлена.".into()))
+            News::Done(Err(Key("Загрузка остановлена.").into()))
         });
         assert!(u.stop());
         u.thread.take().unwrap().join().unwrap();

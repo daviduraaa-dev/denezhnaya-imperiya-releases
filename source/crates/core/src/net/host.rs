@@ -4,6 +4,7 @@
 //! Потоки: приём соединений, ответы на поиск; на каждого друга — чтение и запись. Пишущий поток
 //! берёт только последний снимок: медленная сеть пропускает промежуточные дни, а не копит очередь.
 
+use di_lang::{Key, Phrase, phrase};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{self, ErrorKind, Read};
 use std::net::{IpAddr, Shutdown, TcpListener, TcpStream, UdpSocket};
@@ -93,7 +94,7 @@ impl Outbox {
     }
 
     /// Дописать и закончить.
-    fn close(&self, reason: &str) {
+    fn close(&self, reason: impl Into<Phrase>) {
         let mut queue = self.queue.lock().unwrap();
         queue.0.push_back(ToClient::Closed(reason.into()));
         queue.1 = true;
@@ -184,9 +185,9 @@ impl Host {
     }
 
     /// Сообщение хозяина.
-    pub fn say(&self, text: &str) -> Result<(), String> {
+    pub fn say(&self, text: &str) -> Result<(), Phrase> {
         let latest = self.shared.door.latest();
-        let player = latest.ok_or("Партия ещё загружается")?.game.player;
+        let player = latest.ok_or(Key("Партия ещё загружается"))?.game.player;
         self.shared.say(player, text)
     }
 
@@ -202,9 +203,9 @@ impl Host {
         };
         if changed {
             chat.tell(if on {
-                format!("Хозяин отключил чат игроку {name}")
+                phrase!("Хозяин отключил чат игроку {name}", name)
             } else {
-                format!("Хозяин вернул чат игроку {name}")
+                phrase!("Хозяин вернул чат игроку {name}", name)
             });
         }
     }
@@ -220,7 +221,7 @@ impl Drop for Host {
     fn drop(&mut self) {
         self.shared.stop.store(true, Ordering::Relaxed);
         for guest in &*self.shared.guests.lock().unwrap() {
-            guest.outbox.close("Хозяин закрыл партию");
+            guest.outbox.close(Key("Хозяин закрыл партию"));
         }
         for thread in self.threads.drain(..) {
             let _ = thread.join();
@@ -240,7 +241,7 @@ impl Drop for Host {
 
 /// Первый порт ряда, свободный и для входа, и для поиска.
 fn listen(bind: IpAddr) -> io::Result<(TcpListener, UdpSocket, u16)> {
-    let mut last = io::Error::other("Нет свободного порта");
+    let mut last = io::Error::other(phrase!("Нет свободного порта"));
     for port in PORTS {
         let both = TcpListener::bind((bind, port))
             .and_then(|tcp| Ok((tcp, UdpSocket::bind((bind, port))?, port)));
@@ -281,18 +282,18 @@ impl Shared {
         })
     }
 
-    fn say(&self, player: CompanyId, text: &str) -> Result<(), String> {
+    fn say(&self, player: CompanyId, text: &str) -> Result<(), Phrase> {
         let (name, key) = self.who(player);
         let mut chat = self.chat.lock().unwrap();
         chat.say(key, (player, name), text)
     }
 
-    fn visit(&self, player: CompanyId, what: &str) {
+    fn visit(&self, player: CompanyId, what: Key) {
         let (name, key) = self.who(player);
         self.chat
             .lock()
             .unwrap()
-            .visit(key, format!("{name} {what}"));
+            .visit(key, Phrase::new(what.0, [("name", name.into())]));
     }
 }
 
@@ -349,7 +350,7 @@ fn serve(shared: &Arc<Shared>, mut stream: TcpStream) -> io::Result<()> {
     let (player, outbox) = match enter(shared, &hello, &stream) {
         Ok(entered) => entered,
         Err(reason) => {
-            write_frame(&mut stream, &Err::<CompanyId, String>(reason))?;
+            write_frame(&mut stream, &Err::<CompanyId, _>(reason))?;
             return stream.shutdown(Shutdown::Write);
         }
     };
@@ -359,17 +360,17 @@ fn serve(shared: &Arc<Shared>, mut stream: TcpStream) -> io::Result<()> {
         .as_ref()
         .is_err_and(|e| e.kind() == ErrorKind::InvalidData)
     {
-        outbox.close("Хозяин не понял сообщение игры");
+        outbox.close(Key("Хозяин не понял сообщение игры"));
     }
     // Место освобождает только то соединение, которое его ещё занимает.
     let mut guests = shared.guests.lock().unwrap();
     if let Some(i) = guests.iter().position(|g| Arc::ptr_eq(&g.outbox, &outbox)) {
         guests.remove(i);
         shared.gone(player, guests.len());
-        shared.visit(player, "больше не в игре");
+        shared.visit(player, Key("{name} больше не в игре"));
         shared.door.insist(Remote::Leave(player));
     }
-    outbox.close("");
+    outbox.close(Phrase::EMPTY);
     Ok(())
 }
 
@@ -385,23 +386,24 @@ fn enter(
     shared: &Arc<Shared>,
     hello: &Hello,
     stream: &TcpStream,
-) -> Result<(CompanyId, Arc<Outbox>), String> {
+) -> Result<(CompanyId, Arc<Outbox>), Phrase> {
     if (hello.protocol, hello.data) != (PROTOCOL, *FINGERPRINT) {
-        return Err("У хозяина другая версия игры. Обновите игру у всех игроков".into());
+        // у гостя другая сборка: слова понятнее ей, чем ключ с данными
+        return Err(Phrase::raw(OUTDATED.0));
     }
     let nickname = check_nickname(&hello.nickname)?;
     if clean_code(&hello.code) != shared.code {
         thread::sleep(WRONG_CODE);
-        return Err("Неверный код входа".into());
+        return Err(phrase!("Неверный код входа"));
     }
-    let broken = |e: io::Error| e.to_string();
+    let broken = |e: io::Error| Phrase::from(e);
     let (writing, own) = (
         stream.try_clone().map_err(broken)?,
         stream.try_clone().map_err(broken)?,
     );
     let mut guests = shared.guests.lock().unwrap();
     if shared.stop.load(Ordering::Relaxed) {
-        return Err("Хозяин закрыл партию".into());
+        return Err(phrase!("Хозяин закрыл партию"));
     }
     let (answer, joined) = mpsc::channel();
     shared.door.send(Remote::Join {
@@ -411,16 +413,16 @@ fn enter(
             let _ = answer.send(reply);
         }),
     })?;
-    let player = joined.recv().map_err(|_| "Партия закрыта")??;
+    let player = joined.recv().map_err(|_| Key("Партия закрыта"))??;
     let back = guests.iter().position(|g| g.player == player);
     if back.is_none() && guests.len() + 1 >= MAX_PLAYERS {
         shared.door.insist(Remote::Leave(player));
-        return Err("В игре уже нет мест".into());
+        return Err(phrase!("В игре уже нет мест"));
     }
     if let Some(i) = back {
         // тот же игрок вошёл снова: прежнее соединение, скорее всего, уже мёртвое
         let old = guests.remove(i);
-        old.outbox.close("Вы вошли в партию с другого окна");
+        old.outbox.close(Key("Вы вошли в партию с другого окна"));
         let _ = old.stream.shutdown(Shutdown::Read);
     }
     let outbox = Arc::new(Outbox::default());
@@ -443,12 +445,12 @@ fn enter(
         }),
         Err(e) => {
             shared.door.insist(Remote::Leave(player));
-            return Err(e.to_string());
+            return Err(e.into());
         }
     }
     shared.online.store(guests.len(), Ordering::Relaxed);
     if back.is_none() {
-        shared.visit(player, "теперь в игре");
+        shared.visit(player, Key("{name} теперь в игре"));
     }
     Ok((player, outbox))
 }
@@ -488,7 +490,7 @@ fn obey(
                 let mut places = shared.places.lock().unwrap();
                 places.set(player, Some(place));
             }
-            ToHost::Place(_) => return Err(invalid("Неверная точка персонажа")),
+            ToHost::Place(_) => return Err(invalid(Key("Неверная точка персонажа"))),
             ToHost::Pulse => {}
             ToHost::Chat(text) => {
                 if let Err(e) = shared.say(player, &text) {
@@ -507,7 +509,7 @@ fn send(
     stream: &mut TcpStream,
 ) -> io::Result<()> {
     let count = |n: usize| shared.sent.fetch_add(n as u64, Ordering::Relaxed);
-    count(write_frame(stream, &Ok::<_, String>(player))?);
+    count(write_frame(stream, &Ok::<_, Phrase>(player))?);
     let mut known = Parts::new();
     let mut shown = None;
     let (mut version, mut read) = (0, 0);
@@ -630,11 +632,11 @@ mod tests {
                 code: host.code().into(),
             };
             write_frame(&mut stream, &hello).unwrap();
-            let answer = read_frame::<Result<CompanyId, String>>(&mut stream, MAX_REQUEST);
+            let answer = read_frame::<Result<CompanyId, Phrase>>(&mut stream, MAX_REQUEST);
             (stream, answer.unwrap().0)
         };
         for (protocol, data) in [(PROTOCOL - 1, *FINGERPRINT), (PROTOCOL, 0)] {
-            assert!(enter(protocol, data).1.unwrap_err().contains("версия"));
+            assert!(enter(protocol, data).1.unwrap_err().ru().contains("версия"));
         }
         // номер варианта «чат»: из правильного сообщения
         let chat = postcard::to_allocvec(&ToHost::Chat(String::new())).unwrap()[0];
@@ -655,7 +657,7 @@ mod tests {
                     Ok((ToClient::Closed(reason), _)) => break reason,
                     Ok(_) => {}
                     // непрочитанный хвост слишком длинного сообщения рвёт связь раньше прощания
-                    Err(e) => break e.to_string(),
+                    Err(e) => break e.into(),
                 }
             };
             assert!(!reason.is_empty());

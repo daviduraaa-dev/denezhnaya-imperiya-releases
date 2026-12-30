@@ -51,8 +51,8 @@ fn cities_match_roblox() {
         let tastes = city.tastes.iter();
         let got = json!({
             "id": city.key,
-            "name": city.name,
-            "desc": city.desc,
+            "name": city.name.ru(),
+            "desc": city.desc.ru(),
             "profile": city.profile.key(),
             "tier": city.tier.def().name,
             "size": f64::from(city.size),

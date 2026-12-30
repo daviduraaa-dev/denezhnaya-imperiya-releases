@@ -12,6 +12,7 @@ use crate::config::DEMOLISH_REFUND;
 use crate::country::Country;
 use crate::format::money;
 use crate::rules::property_value;
+use di_lang::{Key, Phrase, num, phrase};
 
 pub const START_RATING: f64 = 50.0;
 /// Плохая кредитная история после банкротства.
@@ -56,7 +57,7 @@ pub struct AccountId {
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct Partner {
     pub account: AccountId,
-    pub name: String,
+    pub name: Phrase,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
@@ -140,7 +141,7 @@ pub struct Credit {
     /// Ключевая ставка страны прошлым вечером.
     pub key: f64,
     /// Последние события: день и текст.
-    pub log: Vec<(u32, String)>,
+    pub log: Vec<(u32, Phrase)>,
     pub(super) payments: Vec<Payment>,
 }
 
@@ -248,7 +249,7 @@ impl Credit {
         loans.fold(saved, |sum, l| sum - (l.balance + l.fee))
     }
 
-    fn write(&mut self, day: u32, text: String) {
+    fn write(&mut self, day: u32, text: Phrase) {
         if self.log.len() >= LOG_MAX {
             self.log.remove(0);
         }
@@ -261,9 +262,12 @@ impl Credit {
     }
 
     /// Место для ещё одного вклада.
-    pub(super) fn check_deposit(&self) -> Result<(), String> {
+    pub(super) fn check_deposit(&self) -> Result<(), Phrase> {
         if self.deposits.len() >= MAX_DEPOSITS {
-            return Err(format!("Не больше {MAX_DEPOSITS} вкладов"));
+            return Err(phrase!(
+                "Не больше {max_deposits} вкладов",
+                max_deposits = MAX_DEPOSITS
+            ));
         }
         Ok(())
     }
@@ -274,29 +278,33 @@ impl Credit {
         kind: LoanKind,
         months: u32,
         min_rating: f64,
-    ) -> Result<(), String> {
+    ) -> Result<(), Phrase> {
         let terms = match kind {
             LoanKind::Business => &LOAN_TERMS[..],
             LoanKind::Mortgage => &MORTGAGE_TERMS[..],
         };
         if !terms.contains(&months) {
-            return Err("Неверный срок".into());
+            return Err(phrase!("Неверный срок"));
         }
         self.check_borrower(min_rating)
     }
 
     /// Дают ли компании в долг вообще. `min_rating` — требование банка.
-    pub(super) fn check_borrower(&self, min_rating: f64) -> Result<(), String> {
+    pub(super) fn check_borrower(&self, min_rating: f64) -> Result<(), Phrase> {
         if self.loans.len() >= MAX_LOANS {
-            return Err(format!("Не больше {MAX_LOANS} кредитов"));
+            return Err(phrase!(
+                "Не больше {max_loans} кредитов",
+                max_loans = MAX_LOANS
+            ));
         }
         if self.rating < min_rating {
-            return Err(format!(
-                "Кредитный рейтинг слишком низкий: банку нужен от {min_rating}"
+            return Err(phrase!(
+                "Кредитный рейтинг слишком низкий: банку нужен от {min_rating}",
+                min_rating
             ));
         }
         if self.loans.iter().any(|l| l.missed > 0) {
-            return Err("Сначала погасите просрочку".into());
+            return Err(phrase!("Сначала погасите просрочку"));
         }
         Ok(())
     }
@@ -316,8 +324,8 @@ impl Credit {
 }
 
 impl Company {
-    pub(super) fn bank_note(&mut self, text: String) {
-        self.notify(format!("Банк: {text}"));
+    pub(super) fn bank_note(&mut self, text: Phrase) {
+        self.notify(phrase!("Банк: {text}", text = &text));
         self.credit.write(self.day, text);
     }
 
@@ -340,17 +348,17 @@ impl Company {
         rate: f64,
         bank: Option<Partner>,
     ) -> Reply {
-        let min = || format!("Вклад от {}", money(MIN_AMOUNT));
+        let min = || phrase!("Вклад от {min_amount}", min_amount = money(MIN_AMOUNT));
         let amount = whole_amount(amount).ok_or_else(min)?;
         if !DEPOSIT_TERMS.contains(&months) {
-            return Err("Неверный срок вклада".into());
+            return Err(phrase!("Неверный срок вклада"));
         }
         self.credit.check_deposit()?;
         if self.cash < amount {
-            return Err("Не хватает денег".into());
+            return Err(phrase!("Не хватает денег"));
         }
         self.cash -= amount;
-        let name = bank_suffix(bank.as_ref());
+        let name = bank.as_ref().map(|b| b.name.clone());
         let deposit = Deposit {
             id: self.credit.new_id(),
             amount,
@@ -362,16 +370,32 @@ impl Company {
         };
         self.credit.deposits.push(deposit);
         let (amount, percent) = (money(amount), rate * 100.0);
-        let text = format!("Вклад{name} {amount} под {percent:.1}%");
+        let percent = num(percent, 1);
+        let text = match name {
+            Some(bank) => phrase!(
+                "Вклад («{bank}») {amount} под {percent}%",
+                bank,
+                amount,
+                percent
+            ),
+            None => phrase!("Вклад {amount} под {percent}%", amount, percent),
+        };
         self.credit.write(self.day, text);
-        Ok(format!("Вклад открыт: {amount} под {percent:.1}% годовых"))
+        Ok(phrase!(
+            "Вклад открыт: {amount} под {percent}% годовых",
+            amount,
+            percent
+        ))
     }
 
     /// Закрыть вклад банка без хранилища: срочный раньше срока вернётся без процентов.
     pub(super) fn close_deposit(&mut self, id: u32) -> Reply {
         let mut deposits = self.credit.deposits.iter();
         let i = deposits.position(|d| d.id == id);
-        let deposit = self.credit.deposits.remove(i.ok_or("Вклад не найден")?);
+        let deposit = self
+            .credit
+            .deposits
+            .remove(i.ok_or(Key("Вклад не найден"))?);
         let early = deposit.ends.is_some_and(|ends| self.day < ends);
         let out = if early {
             deposit.paid_in
@@ -379,12 +403,14 @@ impl Company {
             deposit.amount
         };
         self.cash += out;
-        let lost = if out < deposit.amount {
-            " (досрочно, без процентов)"
+        Ok(if out < deposit.amount {
+            phrase!(
+                "Вклад закрыт: {sum} (досрочно, без процентов)",
+                sum = money(out)
+            )
         } else {
-            ""
-        };
-        Ok(format!("Вклад закрыт: {}{lost}", money(out)))
+            phrase!("Вклад закрыт: {sum}", sum = money(out))
+        })
     }
 
     /// Кредит бизнесу в банке без хранилища на его условиях.
@@ -401,7 +427,7 @@ impl Company {
         let kind = LoanKind::Business;
         self.credit.check_loan(kind, months, min_rating)?;
         if amount > limit {
-            return Err(format!("Банк одобряет до {}", money(limit)));
+            return Err(phrase!("Банк одобряет до {limit}", limit = money(limit)));
         }
         Ok(self.issue(kind, amount, rate, months, None, bank))
     }
@@ -427,14 +453,14 @@ impl Company {
         let kind = LoanKind::Mortgage;
         self.credit.check_loan(kind, months, min_rating)?;
         let Some(owned) = self.building(building) else {
-            return Err("Выберите здание в залог".into());
+            return Err(phrase!("Выберите здание в залог"));
         };
         if self.credit.collateral(building).is_some() {
-            return Err("Здание уже в залоге".into());
+            return Err(phrase!("Здание уже в залоге"));
         }
         let limit = (building_value(owned) * share).floor();
         if amount > limit {
-            return Err(format!("Под это здание — до {}", money(limit)));
+            return Err(phrase!("Под это здание — до {limit}", limit = money(limit)));
         }
         Ok(self.issue(kind, amount, rate, months, Some(building), bank))
     }
@@ -448,8 +474,8 @@ impl Company {
         months: u32,
         collateral: Option<BuildingId>,
         bank: Option<Partner>,
-    ) -> String {
-        let name = bank_suffix(bank.as_ref());
+    ) -> Phrase {
+        let name = bank.as_ref().map(|b| b.name.clone());
         let loan = Loan {
             id: self.credit.new_id(),
             kind,
@@ -469,31 +495,52 @@ impl Company {
         self.credit.loans.push(loan);
         self.cash += amount;
         let (amount, percent) = (money(amount), rate * 100.0);
-        let text = format!(
-            "{}{} {amount} на {months} мес. под {percent:.1}%",
-            kind.name(),
-            name
-        );
+        let (kind, percent) = (kind.name(), num(percent, 1));
+        let text = match name {
+            Some(bank) => phrase!(
+                "{kind} («{bank}») {amount} на {months} мес. под {percent}%",
+                kind,
+                bank,
+                amount,
+                months,
+                percent
+            ),
+            None => phrase!(
+                "{kind} {amount} на {months} мес. под {percent}%",
+                kind,
+                amount,
+                months,
+                percent
+            ),
+        };
         self.credit.write(self.day, text);
-        format!("Выдано {amount} под {percent:.1}%: платёж {pay} в месяц")
+        phrase!(
+            "Выдано {amount} под {percent}%: платёж {pay} в месяц",
+            amount,
+            percent,
+            pay
+        )
     }
 
     /// Погасить кредит досрочно: сначала просрочку целиком, потом долг; платёж пересчитывается.
     pub(super) fn repay_loan(&mut self, id: u32, amount: f64) -> Reply {
         if amount.is_nan() || amount <= 0.0 {
-            return Err("Неверная сумма".into());
+            return Err(phrase!("Неверная сумма"));
         }
         let i = self.credit.loans.iter().position(|l| l.id == id);
-        let i = i.ok_or("Кредит не найден")?;
+        let i = i.ok_or(Key("Кредит не найден"))?;
         let loan = &mut self.credit.loans[i];
         let overdue = loan.overdue();
         let mut amount = amount.min(overdue + loan.balance).min(self.cash.max(0.0));
         if amount <= 0.0 {
-            return Err("Не хватает денег".into());
+            return Err(phrase!("Не хватает денег"));
         }
         if loan.missed > 0 {
             if amount < overdue {
-                return Err(format!("Просрочка гасится целиком: {}", money(overdue)));
+                return Err(phrase!(
+                    "Просрочка гасится целиком: {overdue}",
+                    overdue = money(overdue)
+                ));
             }
             self.settle_overdue(i, overdue);
             amount -= overdue;
@@ -506,12 +553,12 @@ impl Company {
         let loan = &mut self.credit.loans[i];
         if loan.closed() {
             self.close_loan(i);
-            return Ok("Кредит погашен".into());
+            return Ok(phrase!("Кредит погашен"));
         }
         loan.pay = annuity(loan.balance, loan.rate, loan.left);
-        Ok(format!(
-            "Погашено. Новый платёж {} в месяц",
-            money(loan.pay)
+        Ok(phrase!(
+            "Погашено. Новый платёж {pay} в месяц",
+            pay = money(loan.pay)
         ))
     }
 
@@ -530,7 +577,7 @@ impl Company {
         let loan = self.credit.loans.remove(i);
         self.credit.rating = (self.credit.rating + 5.0).min(100.0);
         let name = loan.kind.name();
-        self.bank_note(format!("{name} погашен(а) полностью — рейтинг +5"));
+        self.bank_note(phrase!("{name} погашен(а) полностью — рейтинг +5", name));
     }
 
     /// Убрать здание: отделы теряют его как поставщика, остаток недр запоминается.
@@ -569,10 +616,10 @@ impl Company {
         };
         let proceeds = (value * FIRE_SALE).floor();
         self.cash += proceeds;
-        self.bank_note(format!(
-            "Банк продал «{}» за долги: {} (полцены)",
-            building.kind.def().name,
-            money(proceeds)
+        self.bank_note(phrase!(
+            "Банк продал «{kind}» за долги: {proceeds} (полцены)",
+            kind = building.kind.def().name,
+            proceeds = money(proceeds)
         ));
         // ипотека под это здание закрывается из выручки, просрочки гасятся
         for i in (0..self.credit.loans.len()).rev() {
@@ -600,9 +647,9 @@ impl Company {
         fresh.cash = BANKRUPT_CASH;
         fresh.credit.rating = BANKRUPT_RATING;
         *self = fresh;
-        self.bank_note(format!(
-            "Банкротство: компания закрыта, всё начинается заново с {}",
-            money(BANKRUPT_CASH)
+        self.bank_note(phrase!(
+            "Банкротство: компания закрыта, всё начинается заново с {bankrupt_cash}",
+            bankrupt_cash = money(BANKRUPT_CASH)
         ));
     }
 
@@ -644,7 +691,7 @@ impl Company {
                 self.cash += deposit.amount;
                 self.turnover.revenue += deposit.amount - deposit.paid_in;
                 let amount = money(deposit.amount);
-                self.bank_note(format!("Вклад закрыт по сроку: на счёт {amount}"));
+                self.bank_note(phrase!("Вклад закрыт по сроку: на счёт {amount}", amount));
             }
         }
     }
@@ -679,7 +726,11 @@ impl Company {
                 self.credit.rating -= 8.0;
                 missed = true;
                 let fee = money(fee);
-                self.bank_note(format!("Пропущен платёж {pay} — рейтинг −8, пеня {fee}"));
+                self.bank_note(phrase!(
+                    "Пропущен платёж {pay} — рейтинг −8, пеня {fee}",
+                    pay,
+                    fee
+                ));
             }
         }
         missed
@@ -689,7 +740,7 @@ impl Company {
     fn rate_month(&mut self, net_worth: f64, missed: bool) {
         if self.cash < 0.0 {
             self.credit.rating -= 3.0;
-            self.bank_note("Месяц в минусе (овердрафт) — рейтинг −3".into());
+            self.bank_note(phrase!("Месяц в минусе (овердрафт) — рейтинг −3"));
         }
         let debt = self.debt();
         let credit = &mut self.credit;
@@ -716,20 +767,16 @@ impl World {
 }
 
 impl LoanKind {
-    pub fn name(self) -> &'static str {
+    pub fn name(self) -> Key {
         match self {
-            Self::Business => "Кредит",
-            Self::Mortgage => "Ипотека",
+            Self::Business => Key("Кредит"),
+            Self::Mortgage => Key("Ипотека"),
         }
     }
 }
 
-/// Имя банка в записи о договоре; у госбанка пусто.
-fn bank_suffix(bank: Option<&Partner>) -> String {
-    bank.map_or_else(String::new, |b| format!(" («{}»)", b.name))
-}
-
 /// Сумма кредита от игрока.
-pub(super) fn loan_amount(amount: f64) -> Result<f64, String> {
-    whole_amount(amount).ok_or_else(|| format!("Кредит от {}", money(MIN_AMOUNT)))
+pub(super) fn loan_amount(amount: f64) -> Result<f64, Phrase> {
+    whole_amount(amount)
+        .ok_or_else(|| phrase!("Кредит от {min_amount}", min_amount = money(MIN_AMOUNT)))
 }

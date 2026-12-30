@@ -9,10 +9,13 @@
 //! Сила — качество решений: сильный выбирает самое выгодное по справочнику [`knowledge`] с учётом
 //! конкурентов и следит за ценами, зарплатами и улучшениями; слабый выбирает почти наугад и ничего
 //! не пересматривает. Тактика — сколько денег бот готов пустить в рост за одно решение.
+//!
+//! Перевод: все строки этого файла — ключи.
 
 mod knowledge;
 
 use bevy_tasks::TaskPool;
+use di_lang::{Key, Phrase};
 
 use crate::company::{Company, CompanyId, UnitRef};
 use crate::country::{CityId, Country, PlotId};
@@ -49,11 +52,11 @@ impl Strength {
         }
     }
 
-    pub fn name(self) -> &'static str {
+    pub fn name(self) -> Key {
         match self {
-            Self::Weak => "слабый",
-            Self::Medium => "средний",
-            Self::Strong => "сильный",
+            Self::Weak => Key("слабый"),
+            Self::Medium => Key("средний"),
+            Self::Strong => Key("сильный"),
         }
     }
 }
@@ -75,11 +78,11 @@ impl Tactic {
         }
     }
 
-    pub fn name(self) -> &'static str {
+    pub fn name(self) -> Key {
         match self {
-            Self::Aggressive => "агрессивный",
-            Self::Moderate => "умеренный",
-            Self::Passive => "пассивный",
+            Self::Aggressive => Key("агрессивный"),
+            Self::Moderate => Key("умеренный"),
+            Self::Passive => Key("пассивный"),
         }
     }
 }
@@ -152,7 +155,7 @@ pub(crate) fn spawn(world: &mut World, setup: &Setup) {
     }
     for (i, strength) in strengths.into_iter().enumerate() {
         let mut company = Company::new(CompanyStage::Sole);
-        company.name = NAMES[i].into();
+        company.name = Phrase::proper(NAMES[i]);
         company.cash = setup.bot_cash;
         world.companies.push(company);
         world.bots.push(Bot {

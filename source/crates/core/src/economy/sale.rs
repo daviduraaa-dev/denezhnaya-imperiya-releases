@@ -9,6 +9,7 @@ use crate::country::{Country, Decor, PlotId};
 use crate::finance::key_rate;
 use crate::rules::property_location;
 use crate::units::UnitKind;
+use di_lang::{Phrase, num, phrase};
 
 /// «Рядом» — не дальше стольких клеток.
 const NEAR: u32 = 4;
@@ -53,14 +54,14 @@ impl SaleDemand {
         self.score >= Self::ENOUGH
     }
 
-    pub fn check(&self) -> Result<(), String> {
+    pub fn check(&self) -> Result<(), Phrase> {
         if self.enough() {
             return Ok(());
         }
-        Err(format!(
-            "Нет покупателя: спрос {:.0} из 100, нужно {:.0}",
-            self.score.floor(),
-            Self::ENOUGH
+        Err(phrase!(
+            "Нет покупателя: спрос {score} из 100, нужно {enough}",
+            score = num(self.score.floor(), 0),
+            enough = num(Self::ENOUGH, 0)
         ))
     }
 }

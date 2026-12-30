@@ -94,7 +94,11 @@ fn customer_pays_the_tariff_and_the_owner_gets_it() {
     );
     let fuel = |c: &Company| c.unit(FLEET).unwrap().stock.amount(Product::Fuel);
     assert!(fuel(busy) < fuel(quiet));
-    assert!(busy.notices[0].starts_with("Ваша транспортная компания: 1 рейсов"));
+    assert!(
+        busy.notices[0]
+            .ru()
+            .starts_with("Ваша транспортная компания: 1 рейсов")
+    );
     // закрытый автопарк не возит
     let usual = COUNTRY.city(RIVER).hauliers[0].haulier.id;
     assert_eq!(idle.companies[1].shipments[0].haulier, usual);

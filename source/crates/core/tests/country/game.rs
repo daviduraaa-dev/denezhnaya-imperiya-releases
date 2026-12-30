@@ -122,7 +122,7 @@ fn country_has_200_cities_apart() {
     let cities = &COUNTRY.cities;
     assert_eq!(cities.len(), 200);
     assert_eq!(cities[3].first_plot.0 + cities[3].plot_count(), 7668);
-    let names: HashSet<_> = cities.iter().map(|c| &c.name).collect();
+    let names: HashSet<_> = cities.iter().map(|c| c.name.ru()).collect();
     assert_eq!(names.len(), cities.len(), "имена городов повторяются");
     assert!(cities.iter().filter(|c| c.port).count() >= 3);
     let mut next = 0;

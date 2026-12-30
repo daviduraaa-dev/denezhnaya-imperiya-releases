@@ -13,7 +13,7 @@ use crate::{COUNTRY, Hash, city, firm, int, list, num, nums, plot, product, rows
 
 /// Номер причины в эталоне → её текст. 0 — разрешено.
 fn check(got: Result<(), Refusal>, want: &Value, what: &dyn std::fmt::Debug) {
-    let got = got.err().map(|r| r.message(&COUNTRY));
+    let got = got.err().map(|r| r.message(&COUNTRY).ru());
     let want = int(want).checked_sub(1);
     let want = want.map(|i| text(&rows("reasons")[i as usize]).to_owned());
     assert_eq!(got, want, "{what:?}");
@@ -319,7 +319,7 @@ fn hauliers_match() {
                 panic!("карго-компания без цены")
             };
             let kind = h.haulier.kind.key();
-            json!([h.name, kind, h.haulier.speed as u32, price])
+            json!([h.name.ru(), kind, h.haulier.speed as u32, price])
         });
         let got = got.collect::<Value>();
         assert_eq!(list(&got).len(), list(want).len(), "{}", city.key);
@@ -344,7 +344,7 @@ fn hauliers_match() {
             let key = format!("own:{}:{}", unit.building.0, unit.slot + 1);
             assert_eq!(key, text(&want[0]));
             let name = rules::haulier_name(&COUNTRY, &company, haulier.id);
-            assert_eq!(name.as_deref(), want[1].as_str());
+            assert_eq!(name.map(|n| n.ru()).as_deref(), want[1].as_str());
             assert_eq!(haulier.kind.key(), text(&want[2]));
             assert_eq!(haulier.speed, num(&want[3]));
             assert_eq!(haulier.fare, Fare::Own);

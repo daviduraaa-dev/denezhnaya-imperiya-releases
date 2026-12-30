@@ -1,5 +1,6 @@
 use super::{slots::PER_SHEET, *};
 use di_core::format::money;
+use di_lang::{Key, tr};
 
 pub(super) mod launcher;
 
@@ -18,14 +19,9 @@ pub(super) struct Button {
     pub index: usize,
 }
 
-pub(super) fn label(
-    s: impl Into<String>,
-    font: &Handle<Font>,
-    size: f32,
-    color: Color,
-) -> impl Bundle {
+pub(super) fn label(s: impl ToString, font: &Handle<Font>, size: f32, color: Color) -> impl Bundle {
     (
-        Text::new(s.into()),
+        Text::new(s.to_string()),
         TextFont::from_font_size(size).with_font(font.clone()),
         TextColor(color),
     )
@@ -77,34 +73,42 @@ pub(super) struct Layout {
 }
 
 /// Подсказки из исходного меню, клавиши — этой версии.
-pub const HELP: [(&str, &str); 7] = [
+pub const HELP: [(Key, Key); 7] = [
     (
-        "Цель",
-        "Построить самую дорогую компанию страны. Следите, чтобы деньги не ушли в минус.",
+        Key("Цель"),
+        Key("Построить самую дорогую компанию страны. Следите, чтобы деньги не ушли в минус."),
     ),
     (
-        "Карта — M",
-        "Выберите клетку и постройте готовое предприятие или пустое здание.",
+        Key("Карта — M"),
+        Key("Выберите клетку и постройте готовое предприятие или пустое здание."),
     ),
     (
-        "Бизнес — F",
-        "Цепочка: ферма или шахта → завод → магазин. Магазин продаёт жителям, оптовый сбыт — городу. Дома, офисы и торговые центры приносят аренду.",
+        Key("Бизнес — F"),
+        Key(
+            "Цепочка: ферма или шахта → завод → магазин. Магазин продаёт жителям, оптовый сбыт — городу. Дома, офисы и торговые центры приносят аренду.",
+        ),
     ),
     (
-        "Работники и менеджеры — H",
-        "Платите выше средней — растут навыки и качество, ниже 60% средней — люди уходят. Менеджеры сами ведут закупки, цены, зарплаты и перевозки в ваших пределах.",
+        Key("Работники и менеджеры — H"),
+        Key(
+            "Платите выше средней — растут навыки и качество, ниже 60% средней — люди уходят. Менеджеры сами ведут закупки, цены, зарплаты и перевозки в ваших пределах.",
+        ),
     ),
     (
-        "Персонаж — C",
-        "Работайте руками в своих зданиях и учитесь: растут навыки и доход.",
+        Key("Персонаж — C"),
+        Key("Работайте руками в своих зданиях и учитесь: растут навыки и доход."),
     ),
     (
-        "Города — G, новости — N",
-        "В городах разные цены, климат и недра. Люди едут туда, где есть работа, зарплаты и медицина.",
+        Key("Города — G, новости — N"),
+        Key(
+            "В городах разные цены, климат и недра. Люди едут туда, где есть работа, зарплаты и медицина.",
+        ),
     ),
     (
-        "Банк — B, сводки — R",
-        "Кредиты, вклады, биржа и прибыль по месяцам. Скорость — клавиши 1–6, пауза — P, сохранить — F5.",
+        Key("Банк — B, сводки — R"),
+        Key(
+            "Кредиты, вклады, биржа и прибыль по месяцам. Скорость — клавиши 1–6, пауза — P, сохранить — F5.",
+        ),
     ),
 ];
 
@@ -119,7 +123,7 @@ impl Layout {
         &mut self,
         p: &mut ChildSpawnerCommands,
         action: Action,
-        name: &str,
+        name: impl ToString,
         primary: bool,
     ) {
         let base = if primary { GOLD } else { TILE };
@@ -161,11 +165,11 @@ impl Layout {
         });
     }
 
-    pub(super) fn note(&self, p: &mut ChildSpawnerCommands, s: &str) {
+    pub(super) fn note(&self, p: &mut ChildSpawnerCommands, s: impl ToString) {
         p.spawn(label(s, &self.font, 14., SOFT));
     }
 
-    pub(super) fn title(&self, p: &mut ChildSpawnerCommands, s: &str) {
+    pub(super) fn title(&self, p: &mut ChildSpawnerCommands, s: impl ToString) {
         p.spawn(label(s, &self.font, 32., IVORY));
         rule(p, 76.);
     }
@@ -175,40 +179,47 @@ impl Layout {
         match lobby.page {
             Page::Home => {
                 logo(p);
-                p.spawn(label("ДЕНЕЖНАЯ", &self.font, 53., IVORY));
-                p.spawn(label("ИМПЕРИЯ", &self.font, 57., GOLD));
+                p.spawn(label(tr!("ДЕНЕЖНАЯ"), &self.font, 53., IVORY));
+                p.spawn(label(tr!("ИМПЕРИЯ"), &self.font, 57., GOLD));
                 rule(p, 290.);
                 if let Some(catalog) = &lobby.catalog {
                     let latest = catalog.latest();
                     if let Some((slot, _)) = latest {
-                        self.button(p, Action::Select(slot), "Продолжить", true);
+                        self.button(p, Action::Select(slot), tr!("Продолжить"), true);
                     }
-                    self.button(p, Action::New, "Новая игра", latest.is_none());
-                    self.button(p, Action::Page(Page::Load), "Загрузить игру", false);
-                    self.button(p, Action::Page(Page::Friends), "Игра по сети", false);
+                    self.button(p, Action::New, tr!("Новая игра"), latest.is_none());
+                    self.button(p, Action::Page(Page::Load), tr!("Загрузить игру"), false);
+                    self.button(p, Action::Page(Page::Friends), tr!("Игра по сети"), false);
                 } else {
-                    p.spawn(label("Читаем сохранения…", &self.font, 16., SOFT));
+                    p.spawn(label(tr!("Читаем сохранения…"), &self.font, 16., SOFT));
                 }
-                self.button(p, Action::Page(Page::Settings), "Настройки", false);
-                self.button(p, Action::Page(Page::Help), "Как играть", false);
-                self.button(p, Action::Exit, "Выход", false);
+                p.spawn(Node {
+                    column_gap: px(8),
+                    ..default()
+                })
+                .with_children(|p| {
+                    self.button(p, Action::Page(Page::Settings), tr!("Настройки"), false);
+                    self.button(p, Action::Language, lobby.draft.language.name(), false);
+                });
+                self.button(p, Action::Page(Page::Help), tr!("Как играть"), false);
+                self.button(p, Action::Exit, tr!("Выход"), false);
             }
             Page::Friends => self.friends(p, lobby),
             Page::Join => self.join(p, lobby),
             Page::Help => {
-                self.title(p, "Как играть");
+                self.title(p, tr!("Как играть"));
                 for (name, note) in HELP {
                     p.spawn(label(name, &self.font, 16., GOLD));
                     self.note(p, note);
                 }
-                self.button(p, home, "Назад", true);
+                self.button(p, home, tr!("Назад"), true);
             }
             Page::News => {
                 self.updates(p, lobby);
-                self.button(p, home, "Назад", false);
+                self.button(p, home, tr!("Назад"), false);
             }
             Page::Settings => {
-                self.title(p, "Настройки");
+                self.title(p, tr!("Настройки"));
                 let mut rows = lobby.draft.rows().into_iter().peekable();
                 while let Some((pref, name)) = rows.next() {
                     // размер окна и вторая громкость — в одну строку с предыдущим пунктом
@@ -230,11 +241,11 @@ impl Layout {
                 }
                 if lobby.updates.is_some() {
                     let on = if lobby.draft.auto_update {
-                        "Вкл."
+                        tr!("Вкл.")
                     } else {
-                        "Выкл."
+                        tr!("Выкл.")
                     };
-                    let name = format!("Обновлять автоматически     {on}");
+                    let name = tr!("Обновлять автоматически     {on}", on);
                     self.button(p, Action::Pref(Pref::AutoUpdate), &name, false);
                 }
                 p.spawn(Node {
@@ -242,52 +253,50 @@ impl Layout {
                     ..default()
                 })
                 .with_children(|p| {
-                    self.button(p, Action::Apply, "Применить", true);
-                    self.button(p, home, "Отмена", false);
+                    self.button(p, Action::Apply, tr!("Применить"), true);
+                    self.button(p, home, tr!("Отмена"), false);
                 });
             }
             Page::Setup => {
-                self.title(p, "Новая игра");
+                self.title(p, tr!("Новая игра"));
                 if let Some(catalog) = &lobby.catalog {
                     p.spawn(label(
-                        format!("Партия {}", catalog.free.number()),
+                        tr!("Партия {number}", number = catalog.free.number()),
                         &self.font,
                         16.,
                         SOFT,
                     ));
                 }
                 let d = Setup::default();
-                self.button(p, Action::Default, "По умолчанию", true);
+                self.button(p, Action::Default, tr!("По умолчанию"), true);
                 p.spawn(label(
-                    format!(
-                        "{} ботов: сильных {}, средних {}, слабых {}. У всех {}. События как в оригинале.",
-                        d.bots.total(),
-                        d.bots.strong,
-                        d.bots.medium,
-                        d.bots.weak,
-                        money(d.start_cash)
-                    ),
+                    tr!("{total} ботов: сильных {strong}, средних {medium}, слабых {weak}. У всех {start_cash}. События как в оригинале.", total = d.bots.total(), strong = d.bots.strong, medium = d.bots.medium, weak = d.bots.weak, start_cash = money(d.start_cash)),
                     &self.font,
                     14.,
                     SOFT,
                 ));
-                self.button(p, Action::Custom, "Свои настройки", false);
-                self.button(p, home, "Назад", false);
+                self.button(p, Action::Custom, tr!("Свои настройки"), false);
+                self.button(p, home, tr!("Назад"), false);
             }
             Page::Custom => {
-                self.title(p, "Свои настройки");
+                self.title(p, tr!("Свои настройки"));
                 let s = lobby.setup;
                 let b = s.bots;
                 self.button(
                     p,
                     Action::Strong,
-                    &format!("Сильные боты     {} из {}", b.strong, b.total()),
+                    tr!(
+                        "Сильные боты     {strong} из {total}",
+                        strong = b.strong,
+                        total = b.total()
+                    ),
                     false,
                 );
                 p.spawn(label(
-                    format!(
-                        "Средних {}, слабых {}. Каждой силы — хотя бы один.",
-                        b.medium, b.weak
+                    tr!(
+                        "Средних {medium}, слабых {weak}. Каждой силы — хотя бы один.",
+                        medium = b.medium,
+                        weak = b.weak
                     ),
                     &self.font,
                     14.,
@@ -296,46 +305,49 @@ impl Layout {
                 self.button(
                     p,
                     Action::Cash,
-                    &format!("Начальный капитал     {}", money(s.start_cash)),
+                    tr!(
+                        "Начальный капитал     {start_cash}",
+                        start_cash = money(s.start_cash)
+                    ),
                     false,
                 );
                 let bots = if lobby.same_cash {
-                    "как у игрока".into()
+                    tr!("как у игрока")
                 } else {
-                    money(s.bot_cash)
+                    money(s.bot_cash).to_string()
                 };
                 self.button(
                     p,
                     Action::BotCash,
-                    &format!("Капитал ботов     {bots}"),
+                    tr!("Капитал ботов     {bots}", bots),
                     false,
                 );
                 self.button(
                     p,
                     Action::Good,
-                    &format!("Хорошие события     {}", s.events.good.name()),
+                    tr!("Хорошие события     {good}", good = s.events.good.name()),
                     false,
                 );
                 self.button(
                     p,
                     Action::Bad,
-                    &format!("Плохие события     {}", s.events.bad.name()),
+                    tr!("Плохие события     {bad}", bad = s.events.bad.name()),
                     false,
                 );
                 p.spawn(label(
-                    "Щелчок или стрелки ← → меняют значение",
+                    tr!("Щелчок или стрелки ← → меняют значение"),
                     &self.font,
                     14.,
                     SOFT,
                 ));
-                self.button(p, Action::Start, "Начать", true);
-                self.button(p, Action::Page(Page::Setup), "Назад", false);
+                self.button(p, Action::Start, tr!("Начать"), true);
+                self.button(p, Action::Page(Page::Setup), tr!("Назад"), false);
             }
             Page::Load => {
-                self.title(p, "Загрузить игру");
+                self.title(p, tr!("Загрузить игру"));
                 if let Some(catalog) = &lobby.catalog {
                     if catalog.list.is_empty() {
-                        p.spawn(label("Партий пока нет", &self.font, 16., SOFT));
+                        p.spawn(label(tr!("Партий пока нет"), &self.font, 16., SOFT));
                     }
                     let sheet = catalog.list.iter().skip(lobby.sheet * PER_SHEET);
                     for (slot, entry) in sheet.take(PER_SHEET) {
@@ -348,23 +360,24 @@ impl Layout {
                             Ok(game) => {
                                 let name = format!("{n:02}    {}", game.name);
                                 self.button(p, Action::Select(*slot), &name, false);
-                                let suffix = if game.backup {
-                                    "   ·   из копии"
-                                } else {
-                                    ""
-                                };
-                                let text = format!("{}{suffix}", game.details);
+                                let mut text = game.details();
+                                if game.backup {
+                                    text += &tr!("   ·   из копии");
+                                }
                                 p.spawn(label(text, &self.font, 15., GOLD));
                             }
                         }
                     }
                     if catalog.sheets() > 1 {
-                        let text =
-                            format!("Ещё партии     {} из {}", lobby.sheet + 1, catalog.sheets());
+                        let text = tr!(
+                            "Ещё партии     {sheet} из {sheets}",
+                            sheet = lobby.sheet + 1,
+                            sheets = catalog.sheets()
+                        );
                         self.button(p, Action::Sheet, &text, false);
                     }
                 }
-                self.button(p, home, "Назад", false);
+                self.button(p, home, tr!("Назад"), false);
             }
         }
         if let Some(error) = &lobby.message {
@@ -444,7 +457,7 @@ pub(super) fn render(
             .with_children(|parent| layout.contents(parent, &lobby));
             let card = lobby.catalog.as_ref().and_then(|c| {
                 let (_, game) = c.latest()?;
-                Some(("ПОСЛЕДНЯЯ ПАРТИЯ", game.name.clone(), game.details.clone()))
+                Some((tr!("ПОСЛЕДНЯЯ ПАРТИЯ"), game.name.clone(), game.details()))
             });
             if let Some((heading, name, details)) = card {
                 p.spawn((

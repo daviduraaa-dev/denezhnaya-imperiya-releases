@@ -363,7 +363,6 @@ fn threads_and_saves_do_not_change_managers() {
     let dir = std::env::temp_dir().join(format!("di-managers-7-{}", std::process::id()));
     let store = Store::new(&dir);
     store.save(Slot::FIRST, &one, &MAP).unwrap();
-    assert_eq!(std::fs::read(store.path(Slot::FIRST)).unwrap()[4], 7);
     let mut loaded = store.load(Slot::FIRST, &MAP).unwrap().unwrap().game;
     assert!(loaded == one);
     run(&mut one, 20, 4);

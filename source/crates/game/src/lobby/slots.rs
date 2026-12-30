@@ -1,9 +1,8 @@
 use super::*;
 use bevy::tasks::{IoTaskPool, Task, futures::check_ready};
-use di_core::{
-    format::{date, money},
-    save::Store,
-};
+use di_core::format::{date, money};
+use di_core::save::Store;
+use di_lang::{Phrase, phrase};
 use std::time::SystemTime;
 
 /// Партий на одной странице списка.
@@ -12,13 +11,20 @@ pub(super) const PER_SHEET: usize = 5;
 pub(super) struct Entry {
     pub modified: SystemTime,
     /// Содержимое партии или причина, почему она не открывается.
-    pub game: Result<Summary, String>,
+    pub game: Result<Summary, Phrase>,
 }
 
 pub(super) struct Summary {
-    pub name: String,
-    pub details: String,
+    pub name: Phrase,
+    pub day: u32,
+    pub cash: f64,
     pub backup: bool,
+}
+
+impl Summary {
+    pub fn details(&self) -> String {
+        format!("{}     /     {}", date(self.day), money(self.cash))
+    }
 }
 
 /// Все партии в папке, от сохранённой последней к старым.
@@ -54,7 +60,7 @@ impl Catalog {
             let save = match store.load(slot, country) {
                 Ok(Some(save)) => Ok(save),
                 Ok(None) => return None, // файл убрали, пока читался список
-                Err(e) => Err(e.to_string()),
+                Err(e) => Err(e.into()),
             };
             let mut path = store.path(slot);
             if save.as_ref().is_ok_and(|s| s.recovered) {
@@ -67,11 +73,8 @@ impl Catalog {
                 let company = save.game.company();
                 Summary {
                     name: company.name.clone(),
-                    details: format!(
-                        "{}     /     {}",
-                        date(save.game.world.cities.day),
-                        money(company.cash)
-                    ),
+                    day: save.game.world.cities.day,
+                    cash: company.cash,
                     backup: save.recovered,
                 }
             });
@@ -96,7 +99,9 @@ pub(super) fn receive(mut commands: Commands, job: Option<ResMut<Scan>>, mut lob
         match result {
             Ok(catalog) => lobby.catalog = Some(catalog),
             // без списка нельзя начать новую: её номер может быть занят
-            Err(e) => lobby.message = Some(format!("Папка партий не читается. {e}")),
+            Err(e) => {
+                lobby.message = Some(phrase!("Папка партий не читается. {reason}", reason = e))
+            }
         }
         lobby.sheet = 0;
         lobby.dirty = true;
@@ -110,8 +115,9 @@ pub(super) fn ready(sec: u64) -> Entry {
     Entry {
         modified: SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(sec),
         game: Ok(Summary {
-            name: String::new(),
-            details: String::new(),
+            name: Phrase::EMPTY,
+            day: 0,
+            cash: 0.0,
             backup: false,
         }),
     }
@@ -129,7 +135,7 @@ mod tests {
         assert_eq!((empty.free, empty.sheets()), (slot(1), 1));
 
         let mut bad = ready(9);
-        bad.game = Err(String::new());
+        bad.game = Err(Phrase::EMPTY);
         let list = vec![
             (slot(1), ready(2)),
             (slot(2), bad),

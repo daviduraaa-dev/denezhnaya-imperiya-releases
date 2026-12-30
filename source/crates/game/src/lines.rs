@@ -15,6 +15,7 @@ use bevy::{
     prelude::*,
 };
 use di_core::{BuildingId, Product, UnitRef, finance::TariffPart, managers::Limit};
+use di_lang::{Key, Lang, Phrase};
 
 use crate::art::Art;
 use crate::graph::Graph;
@@ -208,15 +209,46 @@ pub struct Typed {
     pub done: bool,
 }
 
-/// `$1 234,5` → 1234.5.
-pub fn number(text: &str) -> Result<f64, String> {
+/// Деньги для показа: `$1 234`.
+pub fn money(x: f64) -> String {
+    di_core::format::money(x).to_string()
+}
+
+/// Игровая дата для показа.
+pub fn date(day: u32) -> String {
+    di_core::format::date(day).to_string()
+}
+
+/// `$1 234,5` → 1234.5. Точка и запятая — как принято в языке игры.
+pub fn number(text: &str) -> Result<f64, Phrase> {
     let digits: String = text
         .chars()
         .filter(|c| !c.is_whitespace() && !matches!(c, '$' | '%'))
-        .map(|c| if c == ',' { '.' } else { c })
         .collect();
-    let value = digits.parse::<f64>().ok().filter(|v| v.is_finite());
-    value.ok_or("Введите число".into())
+    // знак тысяч: за ним везде ровно три цифры
+    let thousands = match di_lang::current() {
+        Lang::En => ',',
+        Lang::Es | Lang::PtBr => '.',
+        _ => ' ',
+    };
+    let mut groups = digits.split(['.', ',']);
+    let first = groups.next().unwrap_or_default();
+    let split = digits.split(thousands).skip(1);
+    let grouped = !first.starts_with('0')
+        && (1..=3).contains(&first.len())
+        && split.clone().count() > 0
+        && split
+            .map(|g| g.split(['.', ',']).next())
+            .all(|g| g.is_some_and(|g| g.len() == 3));
+    let digits = if grouped {
+        digits.replace(thousands, "")
+    } else {
+        digits
+    };
+    let value = digits.replace(',', ".").parse::<f64>().ok();
+    value
+        .filter(|v| v.is_finite())
+        .ok_or(Key("Введите число").into())
 }
 
 const MAX_TEXT: usize = 24;
@@ -508,6 +540,7 @@ fn same_shape<A: PartialEq>(a: &[Line<A>], b: &[Line<A>]) -> bool {
 pub struct Shown<A> {
     lines: Vec<Line<A>>,
     typing: Option<Field>,
+    lang: Lang,
 }
 
 impl<A> Default for Shown<A> {
@@ -515,6 +548,7 @@ impl<A> Default for Shown<A> {
         Self {
             lines: Vec::new(),
             typing: None,
+            lang: di_lang::current(),
         }
     }
 }
@@ -532,7 +566,8 @@ pub fn draw<A: Clone + PartialEq + Send + Sync + 'static>(
         let mut fields = lines.iter();
         fields.any(|l| matches!(l, Line::Field { field, .. } if field == f))
     });
-    if shown.lines == lines && typing.is_none() && shown.typing.is_none() {
+    let lang = di_lang::current();
+    if shown.lang == lang && shown.lines == lines && typing.is_none() && shown.typing.is_none() {
         return;
     }
     let Changing {
@@ -554,7 +589,8 @@ pub fn draw<A: Clone + PartialEq + Send + Sync + 'static>(
             n += changing(std::slice::from_ref(line)).texts.len();
         }
     }
-    if typing == shown.typing && same_shape(&shown.lines, &lines) {
+    // подписи внутри графиков со строками не сверяются: другой язык рисует окно заново
+    if shown.lang == lang && typing == shown.typing && same_shape(&shown.lines, &lines) {
         for (slot, mut text) in &mut live.texts {
             if slot.root == root && text.0 != texts[slot.index] {
                 text.0 = texts[slot.index].into();
@@ -601,7 +637,11 @@ pub fn draw<A: Clone + PartialEq + Send + Sync + 'static>(
             }
         });
     }
-    *shown = Shown { lines, typing };
+    *shown = Shown {
+        lines,
+        typing,
+        lang,
+    };
 }
 
 struct Painter<'a> {
@@ -731,17 +771,19 @@ impl Painter<'_> {
                         text(self.font, t, 13., LIGHT),
                         // поля друг под другом начинаются с одного места
                         if presets.is_empty() {
-                            Node {
+                            let node = Node {
                                 width: percent(48),
                                 flex_shrink: 0.,
                                 ..default()
-                            }
+                            };
+                            (TextLayout::default(), node)
                         } else {
-                            Node {
+                            let node = Node {
                                 min_width: px(50),
                                 flex_shrink: 0.,
                                 ..default()
-                            }
+                            };
+                            (TextLayout::no_wrap(), node)
                         },
                     ));
                     self.input(r, *field, value, typing == Some(*field));
@@ -1054,6 +1096,13 @@ mod tests {
     fn numbers_are_read_as_players_write_them() {
         assert_eq!(number("$1 234,5"), Ok(1234.5));
         assert_eq!(number(" 12% "), Ok(12.0));
+        let read = |lang, text| di_lang::scoped(lang, || number(text));
+        assert_eq!(read(Lang::En, "$1,234.5"), Ok(1234.5));
+        assert_eq!(read(Lang::En, "12,5"), Ok(12.5));
+        assert_eq!(read(Lang::Es, "$1.234.567"), Ok(1_234_567.0));
+        assert_eq!(read(Lang::Es, "0,125"), Ok(0.125));
+        assert_eq!(read(Lang::PtBr, "1.50"), Ok(1.5));
+        assert_eq!(read(Lang::Fr, "1\u{a0}234,5\u{a0}$"), Ok(1234.5));
         for bad in ["", "1.2.3", "много", "inf"] {
             assert!(number(bad).is_err(), "{bad}");
         }

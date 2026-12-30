@@ -1,6 +1,7 @@
 //! Единый лаунчер. Профиль игры определяет оформление и доступные действия.
 use super::*;
 use bevy::ui::UiGlobalTransform;
+use di_lang::tr;
 
 const ICE: Color = Color::srgb_u8(117, 234, 225);
 const BAR: Color = Color::srgb_u8(6, 16, 26);
@@ -220,7 +221,7 @@ impl Layout {
         &mut self,
         p: &mut ChildSpawnerCommands,
         action: Action,
-        name: &str,
+        name: impl ToString,
         active: bool,
         news: bool,
     ) {
@@ -290,8 +291,8 @@ impl Layout {
         ))
         .with_children(|p| {
             for (id, name) in [
-                (Title::Empire, "Денежная империя"),
-                (Title::Iskromir, "Искромир"),
+                (Title::Empire, tr!("Денежная империя")),
+                (Title::Iskromir, tr!("Искромир")),
             ] {
                 self.link(p, Action::Choose(id), name, title == id, false)
             }
@@ -303,18 +304,20 @@ impl Layout {
                 self.link(
                     p,
                     Action::Page(Page::News),
-                    "Обновления",
+                    tr!("Обновления"),
                     page == Page::News,
                     lobby.updates.as_ref().is_some_and(|u| u.has_new()),
                 );
                 self.link(
                     p,
                     Action::Page(Page::Settings),
-                    "Настройки",
+                    tr!("Настройки"),
                     page == Page::Settings,
                     false,
                 );
             }
+            let language = lobby.draft.language.name();
+            self.link(p, Action::Language, language, false, false);
             p.spawn((
                 Node {
                     width: px(1),
@@ -324,7 +327,7 @@ impl Layout {
                 },
                 BackgroundColor(Color::srgb_u8(65, 80, 96)),
             ));
-            self.link(p, Action::Exit, "Выход", false, false);
+            self.link(p, Action::Exit, tr!("Выход"), false, false);
         });
     }
 
@@ -353,7 +356,7 @@ impl Layout {
                     ..default()
                 },
             ));
-            p.spawn(label("ИГРАТЬ", &self.font, 30., IVORY));
+            p.spawn(label(tr!("ИГРАТЬ"), &self.font, 30., IVORY));
         });
         p.spawn(Node {
             width: percent(100),
@@ -373,9 +376,9 @@ impl Layout {
             ));
             p.spawn(label(
                 if ready {
-                    "Игра готова"
+                    tr!("Игра готова")
                 } else {
-                    "Проверьте установку"
+                    tr!("Проверьте установку")
                 },
                 &self.font,
                 15.,
@@ -386,7 +389,7 @@ impl Layout {
                 ..default()
             });
             p.spawn(label(
-                format!("Версия {}", env!("CARGO_PKG_VERSION")),
+                tr!("Версия {version}", version = env!("CARGO_PKG_VERSION")),
                 &self.font,
                 15.,
                 SOFT,
@@ -404,9 +407,9 @@ impl Layout {
         let empire = title == Title::Empire;
         let color = accent(title);
         let genre = if empire {
-            "ЭКОНОМИЧЕСКАЯ СТРАТЕГИЯ"
+            tr!("ЭКОНОМИЧЕСКАЯ СТРАТЕГИЯ")
         } else {
-            "ВОКСЕЛЬНАЯ ПЕСОЧНИЦА"
+            tr!("ВОКСЕЛЬНАЯ ПЕСОЧНИЦА")
         };
         p.spawn(Node {
             width: px(490),
@@ -437,7 +440,8 @@ impl Layout {
                     ..default()
                 })
                 .with_children(|p| {
-                    for (name, fg) in [("ДЕНЕЖНАЯ", IVORY), ("ИМПЕРИЯ", GOLD)] {
+                    for (name, fg) in [(tr!("ДЕНЕЖНАЯ"), IVORY), (tr!("ИМПЕРИЯ"), GOLD)]
+                    {
                         p.spawn((
                             label(name, &self.font, 74., fg),
                             bevy::text::LineHeight::Px(77.),
@@ -445,7 +449,7 @@ impl Layout {
                     }
                 });
             } else {
-                p.spawn(label("СКОРО", &self.font, 91., IVORY));
+                p.spawn(label(tr!("СКОРО"), &self.font, 91., IVORY));
             }
             p.spawn((
                 Node {
@@ -475,7 +479,9 @@ impl Layout {
     }
 
     fn empire(&mut self, p: &mut ChildSpawnerCommands, icon: &Handle<Image>, lobby: &Lobby) {
-        let text = "Откройте первый магазин, наладьте поставки и постройте сеть предприятий в 200 городах.";
+        let text = tr!(
+            "Откройте первый магазин, наладьте поставки и постройте сеть предприятий в 200 городах."
+        );
         // Уведомлению об обновлении нужно место.
         if !lobby.updates.as_ref().is_some_and(|u| u.is_notable()) {
             p.spawn(label(text, &self.font, 21., IVORY));
@@ -487,9 +493,12 @@ impl Layout {
     }
 
     fn iskromir(&self, p: &mut ChildSpawnerCommands) {
-        let world = "Исследуйте мир из блоков в одиночку или вместе с друзьями. \
-                     Добывайте руду, мастерите инструменты и стройте поселения.";
-        let night = "До темноты успейте поставить оберег. Ночью на охоту выходят катуны и тенники.";
+        let world = tr!(
+            "Исследуйте мир из блоков в одиночку или вместе с друзьями. \
+                     Добывайте руду, мастерите инструменты и стройте поселения."
+        );
+        let night =
+            tr!("До темноты успейте поставить оберег. Ночью на охоту выходят катуны и тенники.");
         p.spawn(label(world, &self.font, 22., IVORY));
         p.spawn(label(night, &self.font, 20., ICE));
     }
@@ -569,7 +578,7 @@ impl Layout {
                 BackgroundColor(DIM),
             ))
             .with_children(|p| {
-                p.spawn(label("Вращать мышью", &self.font, 16., IVORY));
+                p.spawn(label(tr!("Вращать мышью"), &self.font, 16., IVORY));
             });
         });
     }

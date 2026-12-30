@@ -1,6 +1,7 @@
 //! Меры городов и государства: действуют несколько недель и меняют спрос, расходы и частоту проверок.
 //! О них пишет окно «Новости».
 
+use di_lang::{Key, Phrase, num, phrase};
 use serde::{Deserialize, Serialize};
 
 use super::{PUBLIC_CHANCE, Sector, sectors};
@@ -33,7 +34,7 @@ pub enum Effect {
 
 #[derive(Debug)]
 pub struct CampaignDef {
-    pub name: &'static str,
+    pub name: Key,
     /// Мера одного города, а не всей страны.
     pub city: bool,
     /// Касается одной отрасли.
@@ -41,29 +42,29 @@ pub struct CampaignDef {
     pub good: bool,
     pub days: u32,
     pub effect: Effect,
-    /// Новость. `{}` — отрасль.
-    story: &'static str,
+    /// Новость. `{sector}` — отрасль.
+    story: Key,
 }
 
 keyed_table! {
     /// Мера города или государства.
     pub enum CampaignKind: CampaignDef {
-        CityChecks = "city_checks" => CampaignDef { name: "Серия проверок бизнеса", city: true, narrow: false, good: false, days: 30, effect: Effect::Inspections(0.05), story: "город начал серию проверок бизнеса. Инспекторы обойдут все предприятия." },
-        CityIndustry = "city_industry" => CampaignDef { name: "Проверки отрасли", city: true, narrow: true, good: false, days: 30, effect: Effect::Inspections(0.08), story: "после жалоб жителей город проверяет одну отрасль: {}." },
-        CityDay = "city_day" => CampaignDef { name: "День города", city: true, narrow: false, good: true, days: 7, effect: Effect::Demand(1.2), story: "город празднует день рождения. На улицах толпы, в магазинах больше покупателей." },
-        Fair = "fair" => CampaignDef { name: "Ярмарка", city: true, narrow: true, good: true, days: 14, effect: Effect::Demand(1.3), story: "открылась большая ярмарка. Лучше всего покупают товары отрасли «{}»." },
-        Relief = "relief" => CampaignDef { name: "Льготы предпринимателям", city: true, narrow: false, good: true, days: 60, effect: Effect::Upkeep(0.75), story: "город снизил сборы для бизнеса. Содержать здания стало дешевле." },
-        Blackout = "blackout" => CampaignDef { name: "Авария на электростанции", city: true, narrow: false, good: false, days: 14, effect: Effect::Upkeep(1.3), story: "авария на электростанции. Предприятия работают на дорогих генераторах." },
-        Flood = "flood" => CampaignDef { name: "Наводнение", city: true, narrow: false, good: false, days: 14, effect: Effect::Demand(0.8), story: "река вышла из берегов. Часть улиц затоплена, покупателей стало меньше." },
-        Closure = "closure" => CampaignDef { name: "Закрылось крупное предприятие", city: true, narrow: false, good: false, days: 60, effect: Effect::Demand(0.9), story: "закрылось крупное предприятие. Семьи экономят на покупках." },
-        StateChecks = "state_checks" => CampaignDef { name: "Кампания проверок отрасли", city: false, narrow: true, good: false, days: 45, effect: Effect::Inspections(0.05), story: "Государство начинает проверки по всей стране. Отрасль: {}." },
-        Moratorium = "moratorium" => CampaignDef { name: "Мораторий на проверки", city: false, narrow: false, good: true, days: 45, effect: Effect::Calm, story: "Государство приостановило лишние проверки бизнеса." },
-        Payments = "payments" => CampaignDef { name: "Выплаты населению", city: false, narrow: false, good: true, days: 30, effect: Effect::Demand(1.1), story: "Правительство выплатило семьям помощь. Люди покупают больше." },
-        Recession = "recession" => CampaignDef { name: "Экономический спад", city: false, narrow: false, good: false, days: 60, effect: Effect::Demand(0.9), story: "В стране экономический спад. Покупатели берегут деньги." },
-        StateOrder = "state_order" => CampaignDef { name: "Госзаказ отрасли", city: false, narrow: true, good: true, days: 45, effect: Effect::Wholesale(1.15), story: "Государство закупает товары оптом и платит больше обычного. Отрасль: {}." },
-        Energy = "energy" => CampaignDef { name: "Подорожала энергия", city: false, narrow: false, good: false, days: 45, effect: Effect::Upkeep(1.2), story: "По всей стране подорожала энергия. Содержать здания стало дороже." },
-        Fashion = "fashion" => CampaignDef { name: "Мода на отечественное", city: false, narrow: true, good: true, days: 30, effect: Effect::Demand(1.2), story: "Покупатели выбирают отечественное. Больше всего спрос вырос в отрасли «{}»." },
-        Colds = "colds" => CampaignDef { name: "Волна простуд", city: false, narrow: true, good: false, days: 30, effect: Effect::Demand(1.5), story: "По стране идёт волна простуд. В аптеках очереди за лекарствами." },
+        CityChecks = "city_checks" => CampaignDef { name: Key("Серия проверок бизнеса"), city: true, narrow: false, good: false, days: 30, effect: Effect::Inspections(0.05), story: Key("город начал серию проверок бизнеса. Инспекторы обойдут все предприятия.") },
+        CityIndustry = "city_industry" => CampaignDef { name: Key("Проверки отрасли"), city: true, narrow: true, good: false, days: 30, effect: Effect::Inspections(0.08), story: Key("после жалоб жителей город проверяет одну отрасль: {sector}.") },
+        CityDay = "city_day" => CampaignDef { name: Key("День города"), city: true, narrow: false, good: true, days: 7, effect: Effect::Demand(1.2), story: Key("город празднует день рождения. На улицах толпы, в магазинах больше покупателей.") },
+        Fair = "fair" => CampaignDef { name: Key("Ярмарка"), city: true, narrow: true, good: true, days: 14, effect: Effect::Demand(1.3), story: Key("открылась большая ярмарка. Лучше всего покупают товары отрасли «{sector}».") },
+        Relief = "relief" => CampaignDef { name: Key("Льготы предпринимателям"), city: true, narrow: false, good: true, days: 60, effect: Effect::Upkeep(0.75), story: Key("город снизил сборы для бизнеса. Содержать здания стало дешевле.") },
+        Blackout = "blackout" => CampaignDef { name: Key("Авария на электростанции"), city: true, narrow: false, good: false, days: 14, effect: Effect::Upkeep(1.3), story: Key("авария на электростанции. Предприятия работают на дорогих генераторах.") },
+        Flood = "flood" => CampaignDef { name: Key("Наводнение"), city: true, narrow: false, good: false, days: 14, effect: Effect::Demand(0.8), story: Key("река вышла из берегов. Часть улиц затоплена, покупателей стало меньше.") },
+        Closure = "closure" => CampaignDef { name: Key("Закрылось крупное предприятие"), city: true, narrow: false, good: false, days: 60, effect: Effect::Demand(0.9), story: Key("закрылось крупное предприятие. Семьи экономят на покупках.") },
+        StateChecks = "state_checks" => CampaignDef { name: Key("Кампания проверок отрасли"), city: false, narrow: true, good: false, days: 45, effect: Effect::Inspections(0.05), story: Key("Государство начинает проверки по всей стране. Отрасль: {sector}.") },
+        Moratorium = "moratorium" => CampaignDef { name: Key("Мораторий на проверки"), city: false, narrow: false, good: true, days: 45, effect: Effect::Calm, story: Key("Государство приостановило лишние проверки бизнеса.") },
+        Payments = "payments" => CampaignDef { name: Key("Выплаты населению"), city: false, narrow: false, good: true, days: 30, effect: Effect::Demand(1.1), story: Key("Правительство выплатило семьям помощь. Люди покупают больше.") },
+        Recession = "recession" => CampaignDef { name: Key("Экономический спад"), city: false, narrow: false, good: false, days: 60, effect: Effect::Demand(0.9), story: Key("В стране экономический спад. Покупатели берегут деньги.") },
+        StateOrder = "state_order" => CampaignDef { name: Key("Госзаказ отрасли"), city: false, narrow: true, good: true, days: 45, effect: Effect::Wholesale(1.15), story: Key("Государство закупает товары оптом и платит больше обычного. Отрасль: {sector}.") },
+        Energy = "energy" => CampaignDef { name: Key("Подорожала энергия"), city: false, narrow: false, good: false, days: 45, effect: Effect::Upkeep(1.2), story: Key("По всей стране подорожала энергия. Содержать здания стало дороже.") },
+        Fashion = "fashion" => CampaignDef { name: Key("Мода на отечественное"), city: false, narrow: true, good: true, days: 30, effect: Effect::Demand(1.2), story: Key("Покупатели выбирают отечественное. Больше всего спрос вырос в отрасли «{sector}».") },
+        Colds = "colds" => CampaignDef { name: Key("Волна простуд"), city: false, narrow: true, good: false, days: 30, effect: Effect::Demand(1.5), story: Key("По стране идёт волна простуд. В аптеках очереди за лекарствами.") },
     }
 }
 
@@ -100,30 +101,56 @@ impl Campaign {
     }
 
     /// Что мера меняет, одной строкой.
-    pub fn effect_text(&self) -> String {
-        let change = |mul: f64| format!("{:+.0}%", (mul - 1.0) * 100.0).replace('-', "−");
-        let whose = match self.kind {
-            CampaignKind::Colds => " на лекарства".into(),
-            _ => self
-                .sector
-                .map_or(String::new(), |s| format!(" («{}»)", s.def().name)),
-        };
-        match self.kind.def().effect {
-            Effect::Inspections(add) => {
-                format!("шанс ивента у АО{whose} выше на {:.0}%", add * 100.0)
+    pub fn effect_text(&self) -> Phrase {
+        let change = |mul: f64| num((mul - 1.0) * 100.0, 0).plus().minus();
+        let sector = self.sector.map(|s| s.def().name);
+        let colds = self.kind == CampaignKind::Colds;
+        match (self.kind.def().effect, sector) {
+            (Effect::Inspections(add), sector) => {
+                let add = num(add * 100.0, 0);
+                match sector {
+                    Some(sector) => {
+                        phrase!("шанс ивента у АО («{sector}») выше на {add}%", sector, add)
+                    }
+                    None => phrase!("шанс ивента у АО выше на {add}%", add),
+                }
             }
-            Effect::Calm => "шанс ивента у АО не выше 5%".into(),
-            Effect::Demand(mul) => format!("спрос{whose} {}", change(mul)),
-            Effect::Upkeep(mul) => format!("содержание зданий {}", change(mul)),
-            Effect::Wholesale(mul) => format!("оптовая цена{whose} {}", change(mul)),
+            (Effect::Calm, _) => phrase!("шанс ивента у АО не выше 5%"),
+            (Effect::Demand(mul), _) if colds => {
+                phrase!("спрос на лекарства {change}%", change = change(mul))
+            }
+            (Effect::Demand(mul), Some(sector)) => {
+                phrase!("спрос («{sector}») {change}%", sector, change = change(mul))
+            }
+            (Effect::Demand(mul), None) => phrase!("спрос {change}%", change = change(mul)),
+            (Effect::Upkeep(mul), _) => {
+                phrase!("содержание зданий {change}%", change = change(mul))
+            }
+            (Effect::Wholesale(mul), Some(sector)) => {
+                phrase!(
+                    "оптовая цена («{sector}») {change}%",
+                    sector,
+                    change = change(mul)
+                )
+            }
+            (Effect::Wholesale(mul), None) => {
+                phrase!("оптовая цена {change}%", change = change(mul))
+            }
         }
     }
 
-    fn story(&self, country: &Country) -> String {
-        let sector = self.sector.map_or("", |s| s.def().name);
-        let story = self.kind.def().story.replace("{}", sector);
+    fn story(&self, country: &Country) -> Phrase {
+        let story = self.kind.def().story;
+        let story = match self.sector {
+            Some(sector) => Phrase::new(story.0, [("sector", sector.def().name.into())]),
+            None => story.into(),
+        };
         match self.city {
-            Some(city) => format!("«{}»: {story}", country.city(city).name),
+            Some(city) => phrase!(
+                "«{city}»: {story}##новость города",
+                city = &country.city(city).name,
+                story
+            ),
             None => story,
         }
     }
@@ -289,11 +316,11 @@ impl World {
         if self.cities.campaigns.iter().any(same) {
             return;
         }
-        let text = format!(
-            "{} Дней: {}. {}.",
-            campaign.story(country),
-            def.days,
-            capital(&campaign.effect_text())
+        let text = phrase!(
+            "{story} Дней: {days}. {^effect}.",
+            story = campaign.story(country),
+            days = def.days,
+            effect = campaign.effect_text()
         );
         let scope = if def.city {
             Scope::Region

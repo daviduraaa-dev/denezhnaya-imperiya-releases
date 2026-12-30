@@ -2,8 +2,9 @@
 //! Под указателем — дата и точные числа дня. Меняются данные — перерисовывается только он сам.
 
 use bevy::{picking::hover::HoverMap, prelude::*};
-use di_core::format::money;
+use di_lang::{pieces, tr};
 
+use crate::lines::money;
 use crate::lines::{GREEN, PINK};
 use crate::widgets::{LIGHT, UiFont, text};
 
@@ -16,7 +17,7 @@ const HOVER: Color = Color::srgb_u8(30, 48, 72);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Series {
-    pub name: &'static str,
+    pub name: String,
     /// `None` — прибыль: выше нуля зелёная, ниже красная.
     pub color: Option<Color>,
     pub values: Vec<f64>,
@@ -36,11 +37,10 @@ pub struct Graph {
 
 impl Graph {
     fn value(&self, x: f64) -> String {
-        let shown = money(x);
         if self.money {
-            shown
+            money(x).to_string()
         } else {
-            shown.replace('$', "") + " ед."
+            tr!("{n} ед.", n = pieces(x))
         }
     }
 
@@ -56,7 +56,7 @@ impl Graph {
             return match (self.dates.first(), self.dates.last()) {
                 (Some(a), Some(b)) if a != b => format!("{a} — {b}"),
                 (Some(a), _) => a.clone(),
-                _ => "Данных пока нет".into(),
+                _ => tr!("Данных пока нет"),
             };
         };
         let mut out = self.dates[i].clone();
@@ -122,7 +122,7 @@ fn draw(p: &mut ChildSpawnerCommands, root: Entity, graph: &Graph, font: &Handle
                     },
                 ));
                 legend.spawn((
-                    text(font, s.name, 13., LIGHT),
+                    text(font, &s.name, 13., LIGHT),
                     Node {
                         margin: UiRect::right(px(10)),
                         ..default()
@@ -273,7 +273,7 @@ mod tests {
     fn the_scale_keeps_zero_and_the_caption_names_the_day() {
         let mut graph = Graph {
             series: vec![Series {
-                name: "прибыль",
+                name: "прибыль".to_string(),
                 color: None,
                 values: vec![-50.0, 1500.0],
             }],

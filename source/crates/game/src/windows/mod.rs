@@ -12,7 +12,7 @@ mod atlas;
 pub mod bank;
 pub mod business;
 pub mod cities;
-mod demo;
+pub(crate) mod demo;
 pub mod event;
 pub mod exchange;
 mod hour;
@@ -25,8 +25,9 @@ pub mod reports;
 mod tests;
 
 use bevy::{picking::events::PointerClick, prelude::*, window::PrimaryWindow};
-use di_core::{BuildingId, CityId, Command, Country, Game, PlotId, command::Location};
-use di_game::lobby::{HELP, Lobby, Pref, Preferences};
+use di_core::{Building, BuildingId, CityId, Command, Country, Game, PlotId, command::Location};
+use di_game::lobby::{HELP, Lobby, Pref, Preferences, Spoken};
+use di_lang::{Key, tr};
 
 use crate::art::{Art, Gallery};
 use crate::city::{
@@ -34,6 +35,7 @@ use crate::city::{
     simulation::{ActionReply, Current, Session},
 };
 use crate::display::Vsync;
+use crate::lines::money;
 use crate::lines::{self, Act, Field, Live, Scrolls, Shown, Tone, Typed};
 use crate::map::MapView;
 use crate::person::{Work, ui::SheetOpen};
@@ -41,7 +43,7 @@ use crate::quotes::Zoomed;
 use crate::sound::Cue;
 use crate::stickers::Sticker;
 use crate::widgets::{
-    CELL, EDGE, LIGHT, OFF, UiFont, button, button_with, card, card_node, row, text,
+    CELL, EDGE, LIGHT, OFF, Said, UiFont, button, button_with, card, card_node, row, text,
 };
 
 pub type Line = lines::Line<Action>;
@@ -116,7 +118,7 @@ pub struct Windows {
     pub event: event::State,
     pub prospect: prospect::State,
     /// Последний ответ экономики на команду окна или ошибка ввода.
-    pub status: Option<Result<String, String>>,
+    pub status: Option<di_core::finance::Reply>,
     waiting: Option<Waiting>,
 }
 
@@ -301,6 +303,7 @@ impl Plugin for WindowsPlugin {
                     // щелчок по «Купить» завершает ввод: сначала число, потом сделка
                     (typed.pipe(clicks), replies).chain(),
                     zoomed,
+                    renew.run_if(resource_exists_and_changed::<Spoken>),
                     refresh,
                     prospect::refresh,
                     tools,
@@ -411,7 +414,9 @@ fn spawn(mut commands: Commands, assets: Res<AssetServer>) {
                     },
                 ));
                 r.spawn(Node::default()).with_children(|b| {
-                    button(b, font, "Закрыть  ×", CELL, Act(Action::Close));
+                    let close = Key("Закрыть  ×");
+                    let said = Said(close.into());
+                    button_with(b, font, close, CELL, Act(Action::Close), said);
                 });
             });
             p.spawn(Node {
@@ -506,16 +511,27 @@ fn keys(
     }
 }
 
+/// Другой язык: окна, строка наверху, панель и вывески сверяются с партией и пишутся заново.
+fn renew(
+    mut current: ResMut<Current>,
+    mut windows: ResMut<Windows>,
+    mut panel: ResMut<crate::map::panel::Panel>,
+    mut chat: ResMut<crate::chat::Chat>,
+) {
+    current.set_changed();
+    windows.set_changed();
+    chat.set_changed();
+    // подпись выбранного вида хранится готовой
+    panel.picker = None;
+}
+
 /// Настройки во время партии: те же пункты, что в меню, действуют сразу.
 fn settings(prefs: &Preferences) -> Contents {
-    let mut left = vec![Line::Heading("Настройки".into())];
+    let mut left = vec![Line::Heading(tr!("Настройки"))];
     for (pref, name) in prefs.rows() {
         left.push(Line::Button(name, Action::Pref(pref), Tone::Plain));
         if pref == Pref::Quality {
-            left.push(Line::Note(format!(
-                "{}. Тени и сглаживание меняются сразу, модели зданий — когда город откроется заново.",
-                prefs.quality.text().1
-            )));
+            left.push(Line::Note(tr!("{quality}. Тени и сглаживание меняются сразу, модели зданий — когда город откроется заново.", quality = prefs.quality.text().1)));
         }
     }
     let mut right = Vec::new();
@@ -559,7 +575,7 @@ fn clicks(
             Action::Person => sheet.0 ^= true,
             Action::Pref(pref) => {
                 prefs.turn(pref, 1);
-                windows.status = prefs.save().err().map(|e| Err(e.to_string()));
+                windows.status = prefs.save().err().map(|e| Err(e.into()));
                 match pref {
                     Pref::Fullscreen | Pref::Resolution => prefs.show(&mut window),
                     Pref::Vsync => {
@@ -614,7 +630,7 @@ fn replies(
         };
         if waiting == Waiting::Prospect {
             // на ходу персонаж сообщает, где он: это ответ не на разведку
-            if reply.0.as_ref().is_ok_and(|t| t == "На месте") {
+            if reply.0.as_ref().is_ok_and(|t| t.is(Key("На месте"))) {
                 windows.waiting = Some(waiting);
             } else {
                 windows.prospect.reply = Some(reply.0.clone());
@@ -655,15 +671,33 @@ struct Place {
 }
 
 /// Листание страниц: с последней — снова на первую.
+/// Название здания с номером: «Ферма №3».
+fn numbered(kind: Building, id: BuildingId) -> String {
+    tr!("{name} №{number}", name = kind.def().name, number = id.0)
+}
+
+/// «Подпись: значение»: во французском перед двоеточием пробел.
+pub(crate) fn pair(what: impl Into<di_lang::Arg>, value: impl Into<di_lang::Arg>) -> String {
+    tr!(
+        "{what}: {value}##подпись и значение",
+        what = what.into(),
+        value = value.into()
+    )
+}
+
+fn quoted(name: impl Into<di_lang::Arg>) -> String {
+    tr!("«{name}»", name = name.into())
+}
+
 fn pager(page: usize, pages: usize, turn: impl Fn(usize) -> Action) -> Line {
     Line::Row(vec![
         (
-            "‹  Назад".into(),
+            tr!("‹  Назад"),
             turn((page + pages - 1) % pages),
             Tone::Plain,
         ),
         (
-            format!("{} / {pages}  ·  Дальше  ›", page + 1),
+            tr!("{page} / {pages}  ·  Дальше  ›", page = page + 1, pages),
             turn((page + 1) % pages),
             Tone::Plain,
         ),
@@ -712,40 +746,40 @@ fn refresh(
     let game = &snapshot.game;
     let (name, contents) = match kind {
         Kind::Business => (
-            format!(
-                "Бизнес · {} · {}",
-                game.company().name,
-                di_core::format::money(game.company().cash)
+            tr!(
+                "Бизнес · {company} · {cash}",
+                company = &game.company().name,
+                cash = money(game.company().cash)
             ),
             business::contents(&country.0, game, &windows.business),
         ),
         Kind::Cities => (
-            format!("Города страны · {}", country.0.cities.len()),
+            tr!("Города страны · {count}", count = country.0.cities.len()),
             cities::contents(&country.0, game, &windows.cities),
         ),
         Kind::Bank => (
-            format!(
-                "Банк · у вас {}",
-                di_core::format::money(game.company().cash)
+            tr!(
+                "Банк · у вас {cash}",
+                cash = di_core::format::money(game.company().cash)
             ),
             exchange::contents(&country.0, game, &windows.exchange),
         ),
         Kind::Reports => (
-            format!("Сводки · {}", game.company().name),
+            tr!("Сводки · {company}", company = &game.company().name),
             reports::contents(&country.0, game, &windows.reports),
         ),
         Kind::Managers => (
-            format!(
-                "Менеджеры · у вас {}",
-                di_core::format::money(game.company().cash)
+            tr!(
+                "Менеджеры · у вас {cash}",
+                cash = di_core::format::money(game.company().cash)
             ),
             managers::contents(&country.0, game, &windows.managers),
         ),
         Kind::News => (
-            "Новости".into(),
+            tr!("Новости"),
             news::contents(&country.0, game, windows.news),
         ),
-        Kind::Settings => ("Настройки и подсказки".into(), settings(&prefs)),
+        Kind::Settings => (tr!("Настройки и подсказки"), settings(&prefs)),
     };
     title.set_if_neq(Text(name));
     let art = Art {
@@ -768,8 +802,8 @@ fn refresh(
     }
     let (mut line, mut color) = status.into_inner();
     let (words, tint) = match &windows.status {
-        Some(Ok(t)) => (t.clone(), lines::GREEN),
-        Some(Err(t)) => (format!("Не вышло: {t}"), lines::PINK),
+        Some(Ok(t)) => (t.to_string(), lines::GREEN),
+        Some(Err(t)) => (tr!("Не вышло: {reason}", reason = t), lines::PINK),
         None => (String::new(), LIGHT),
     };
     line.set_if_neq(Text(words));
@@ -845,7 +879,7 @@ fn tools(
     font: Option<Res<UiFont>>,
     bar: Single<(Entity, &mut Visibility), With<Tools>>,
     current: Res<Current>,
-    mut drawn: Local<Option<(Option<Kind>, Option<u32>, Color, bool)>>,
+    mut drawn: Local<Option<(Option<Kind>, Option<u32>, Color, bool, di_lang::Lang)>>,
     mut days: Query<&mut Text, With<DaysLeft>>,
 ) {
     let (bar, mut visibility) = bar.into_inner();
@@ -858,9 +892,9 @@ fn tools(
     let waiting = current.0.as_ref().and_then(|s| event::waiting(&s.game));
     let label = waiting.map(|w| {
         let name = if w.count == 1 {
-            "Ивент"
+            tr!("Ивент")
         } else {
-            "Ивенты"
+            tr!("Ивенты")
         };
         format!("{name}\n{}", event::days(w.left))
     });
@@ -873,7 +907,8 @@ fn tools(
     } else {
         OFF
     };
-    let now = Some((windows.open, waiting.map(|w| w.id), survey, sheet.0));
+    let lang = di_lang::current();
+    let now = Some((windows.open, waiting.map(|w| w.id), survey, sheet.0, lang));
     if *drawn == now {
         // новый день меняет только надпись: пересозданная кнопка теряла бы начатый щелчок
         if let Some(label) = label {
@@ -886,30 +921,34 @@ fn tools(
     *drawn = now;
     commands.entity(bar).despawn_children();
     commands.entity(bar).with_children(|p| {
-        let window = |kind, label: &str, sticker| {
+        let window = |kind, label: String, sticker| {
             let color = Tone::chosen(windows.open == Some(kind)).color();
             (label.to_owned(), sticker, color, Action::Toggle(kind))
         };
         let mut list = vec![
-            window(Kind::Business, "Бизнес\nF", Sticker::Factory),
-            window(Kind::Cities, "Города\nG", Sticker::City),
-            window(Kind::Bank, "Банк\nB", Sticker::Bank),
-            window(Kind::Reports, "Сводки\nR", Sticker::Money),
-            window(Kind::Managers, "Менеджеры\nH", Sticker::Chart),
-            window(Kind::News, "Новости\nN", Sticker::Bond),
+            window(Kind::Business, tr!("Бизнес\nF"), Sticker::Factory),
+            window(Kind::Cities, tr!("Города\nG"), Sticker::City),
+            window(Kind::Bank, tr!("Банк\nB"), Sticker::Bank),
+            window(Kind::Reports, tr!("Сводки\nR"), Sticker::Money),
+            window(Kind::Managers, tr!("Менеджеры\nH"), Sticker::Chart),
+            window(Kind::News, tr!("Новости\nN"), Sticker::Bond),
             (
-                "Разведка\nнедр".into(),
+                tr!("Разведка\nнедр"),
                 Sticker::Pickaxe,
                 survey,
                 Action::Survey,
             ),
             (
-                "Персонаж\nC".into(),
+                tr!("Персонаж\nC"),
                 Sticker::Office,
                 Tone::chosen(sheet.0).color(),
                 Action::Person,
             ),
-            window(Kind::Settings, "Настройки\nи помощь", Sticker::Briefcase),
+            window(
+                Kind::Settings,
+                tr!("Настройки\nи помощь"),
+                Sticker::Briefcase,
+            ),
         ];
         // отложенный ивент ждёт ответа
         if let (Some(w), Some(label)) = (waiting, label) {

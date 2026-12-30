@@ -15,6 +15,7 @@ use crate::research::{Line, Studied};
 use crate::templates::{Template, TemplateGoods};
 use crate::transport::Carrier;
 use crate::units::UnitKind;
+use di_lang::{Key, Phrase, phrase};
 
 /// Квалификация, с которой открывается отдел.
 pub const START_QUALIFICATION: f64 = 50.0;
@@ -348,7 +349,7 @@ pub struct Month {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct Company {
-    pub name: String,
+    pub name: Phrase,
     pub cash: f64,
     /// Дней прожила компания.
     pub day: u32,
@@ -383,7 +384,7 @@ pub struct Company {
     /// Доходы от перевозки чужих грузов.
     pub freight: FreightIncome,
     /// Сообщения игроку, которые ещё никто не забрал; см. [`Company::notify`].
-    pub notices: Vec<String>,
+    pub notices: Vec<Phrase>,
     /// Дневник для сводок; хранится отдельно от партии.
     #[serde(skip)]
     pub journal: Journal,
@@ -403,7 +404,7 @@ impl Company {
     /// Новая компания без зданий.
     pub fn new(stage: CompanyStage) -> Self {
         Self {
-            name: String::new(),
+            name: Phrase::EMPTY,
             cash: START_CASH,
             day: 0,
             stats: Stats::default(),
@@ -434,7 +435,7 @@ impl Company {
     }
 
     /// Сообщение игроку. Хранятся последние [`MAX_NOTICES`].
-    pub fn notify(&mut self, text: String) {
+    pub fn notify(&mut self, text: Phrase) {
         if self.notices.len() >= MAX_NOTICES {
             self.notices.remove(0);
         }
@@ -480,8 +481,8 @@ impl Company {
 
     /// Разведку открывает стоящая «Академия наук о жизни». Вид здания у неё общий с «Техническим
     /// университетом», поэтому признак — лаборатории всех отраслей из её шаблона.
-    pub fn prospecting_open(&self) -> Result<(), String> {
-        let life = Template::by_key("academy_life").ok_or("Нет такого шаблона")?;
+    pub fn prospecting_open(&self) -> Result<(), Phrase> {
+        let life = Template::by_key("academy_life").ok_or(Key("Нет такого шаблона"))?;
         let studies = |b: &OwnedBuilding, goods: TemplateGoods| {
             let TemplateGoods::Study(industry) = goods else {
                 return false;
@@ -496,9 +497,9 @@ impl Company {
         if open {
             return Ok(());
         }
-        Err(format!(
-            "Нужна «{}» — частная академия с лабораториями сельского хозяйства, пищевой и лёгкой промышленности и фармацевтики. Постройте её по шаблону на карте",
-            life.name
+        Err(phrase!(
+            "Нужна «{life}» — частная академия с лабораториями сельского хозяйства, пищевой и лёгкой промышленности и фармацевтики. Постройте её по шаблону на карте",
+            life = life.name
         ))
     }
 
@@ -538,6 +539,7 @@ mod brand_array {
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<[f64; Product::COUNT], D::Error> {
         Vec::<f64>::deserialize(d)?
             .try_into()
+            // без перевода: ошибка чтения партии
             .map_err(|_| D::Error::custom("Неверное число товаров"))
     }
 }

@@ -10,6 +10,7 @@
 //! как [`Input`]. У каждой игры есть [`MiniGame::bot`] — идеальный игрок для проверок без человека.
 
 use di_core::{Building, Product, UnitKind};
+use di_lang::{Key, Phrase, num, phrase, price, tr};
 
 use super::equipment::color;
 use super::shapes::rgb;
@@ -152,8 +153,8 @@ enum Game {
 
 #[derive(Clone, Debug)]
 pub struct MiniGame {
-    pub title: String,
-    pub hint: String,
+    pub title: Phrase,
+    pub hint: Key,
     game: Game,
     rng: Rng,
     pub elapsed: f32,
@@ -173,48 +174,48 @@ impl MiniGame {
             Logging => (Game::Chop(Chop::new(&mut rng)), Chop::HINT),
             Crop | Livestock | Mining | Quarrying => (
                 Game::Gather(Gather::new(cx)),
-                "Собирайте годное, пока не пропало; лишнее не трогайте",
+                Key("Собирайте годное, пока не пропало; лишнее не трогайте"),
             ),
             Purchase | Sales | Fleet => (
                 Game::Stack(Stack::new(cx)),
-                "Ставьте коробки ровно: жмите, когда коробка над стопкой",
+                Key("Ставьте коробки ровно: жмите, когда коробка над стопкой"),
             ),
             Retail => (
                 Game::Cashier(Cashier::new(cx, &mut rng)),
-                "Пробейте покупку и дайте верную сдачу — быстрая касса продаёт больше",
+                Key("Пробейте покупку и дайте верную сдачу — быстрая касса продаёт больше"),
             ),
             Manufacture => (
                 Game::Assembly(Assembly::new(cx, &mut rng)),
-                "Запомните техкарту и выполните шаги в том же порядке",
+                Key("Запомните техкарту и выполните шаги в том же порядке"),
             ),
             Advertise => (
                 Game::Flyers(Flyers::new(&mut rng)),
-                "Дайте листовку тем, кто смотрит на вас; спешащих не задерживайте",
+                Key("Дайте листовку тем, кто смотрит на вас; спешащих не задерживайте"),
             ),
             Research => (
                 Game::Titration(Titration::new(cx, &mut rng)),
                 if cx.building.def().bank {
-                    "Остановите прогноз ровно на целевой отметке"
+                    Key("Остановите прогноз ровно на целевой отметке")
                 } else {
-                    "Титрование: остановите раствор ровно на метке"
+                    Key("Титрование: остановите раствор ровно на метке")
                 },
             ),
             BankDeposits => (
                 Game::Count(Count::new(&mut rng)),
-                "Отсчитайте вкладчику ровно его сумму и нажмите «Готово»",
+                Key("Отсчитайте вкладчику ровно его сумму и нажмите «Готово»"),
             ),
             BankLending => (
                 Game::Underwrite(Underwrite::new(&mut rng)),
-                "Одобряйте, если платёж не больше 40% выручки заёмщика",
+                Key("Одобряйте, если платёж не больше 40% выручки заёмщика"),
             ),
             BankMortgage => (
                 Game::Appraise(Appraise::new(&mut rng)),
-                "Оцените квартиру: площадь × цена метра в районе",
+                Key("Оцените квартиру: площадь × цена метра в районе"),
             ),
         };
         Self {
             title: cx.unit.def().work.into(),
-            hint: hint.into(),
+            hint,
             game,
             rng,
             elapsed: 0.0,
@@ -232,14 +233,14 @@ impl MiniGame {
         self.result.is_some() && self.after >= RESULT_PAUSE
     }
 
-    pub fn verdict(&self) -> Option<&'static str> {
+    pub fn verdict(&self) -> Option<Key> {
         self.result.map(|a| {
             if a >= 0.85 {
-                "Отлично!"
+                Key("Отлично!")
             } else if a >= 0.5 {
-                "Хорошо"
+                Key("Хорошо")
             } else {
-                "Можно лучше"
+                Key("Можно лучше")
             }
         })
     }
@@ -359,9 +360,9 @@ struct Chop {
 }
 
 impl Chop {
-    const HINT: &'static str = "Подпил, подруб, валочный рез: бейте, когда маркер в зелёной зоне";
+    const HINT: Key = Key("Подпил, подруб, валочный рез: бейте, когда маркер в зелёной зоне");
     const ZONES: [f32; 3] = [0.32, 0.24, 0.16];
-    const STAGES: [&'static str; 3] = ["Подпил", "Подруб", "Валочный рез"];
+    const STAGES: [Key; 3] = [Key("Подпил"), Key("Подруб"), Key("Валочный рез")];
 
     fn new(rng: &mut Rng) -> Self {
         Self {
@@ -404,7 +405,7 @@ impl Chop {
         let notch = 0.08 * self.hits as f32 / 3.0;
         out.push(Shape::rect(0.46, 0.42, notch, 0.06, rgb(225, 190, 140)));
         let mut axe = Shape::label(0.57, 0.24, 0.12, 0.14, "🪓", TEXT);
-        axe.text = "топор".into();
+        axe.text = tr!("топор");
         axe.turn = if self.swing_left > 0.0 { -40.0 } else { 0.0 };
         out.push(axe);
         let stage = Self::STAGES[self.hits.min(2)];
@@ -413,7 +414,11 @@ impl Chop {
             0.6,
             1.0,
             0.1,
-            format!("{} · удар {} из 3", stage, (self.hits + 1).min(3)),
+            tr!(
+                "{stage} · удар {number} из 3",
+                stage,
+                number = (self.hits + 1).min(3)
+            ),
             MUTED,
         ));
         timing_bar(&mut out, 0.76, Self::ZONES[self.hits.min(2)], self.pos());
@@ -453,39 +458,40 @@ impl Gather {
 
     fn new(cx: &Context) -> Self {
         let p = cx.product;
-        let name = p.map_or("Урожай", |p| p.def().name).to_string();
+        // ключом, а не готовым словом: от его рода зависит «спелое»
+        let name = p.map_or(Key("Урожай"), |p| p.def().name);
         let c = p.map_or(rgb(230, 195, 80), color);
         let soil = rgb(95, 65, 40);
         let rock = rgb(80, 75, 72);
         let (good, bad, ground) = match (cx.unit, p) {
             (UnitKind::Livestock, Some(Product::Eggs)) => (
-                ("Яйцо".to_string(), c),
-                ("Курица на гнезде".to_string(), rgb(250, 250, 245)),
+                (tr!("Яйцо"), c),
+                (tr!("Курица на гнезде"), rgb(250, 250, 245)),
                 rgb(200, 170, 90),
             ),
             (UnitKind::Livestock, Some(Product::Cattle)) => (
-                ("Голоден".to_string(), rgb(230, 150, 60)),
-                ("Сыт".to_string(), rgb(120, 170, 110)),
+                (tr!("Голоден"), rgb(230, 150, 60)),
+                (tr!("Сыт"), rgb(120, 170, 110)),
                 rgb(120, 150, 70),
             ),
             (UnitKind::Livestock, _) => (
-                ("Пора доить".to_string(), c),
-                ("Уже подоена".to_string(), rgb(150, 150, 150)),
+                (tr!("Пора доить"), c),
+                (tr!("Уже подоена"), rgb(150, 150, 150)),
                 rgb(120, 150, 70),
             ),
             (UnitKind::Mining, _) => (
-                (name, c),
-                ("Пустая порода".to_string(), rgb(120, 115, 110)),
+                (name.into(), c),
+                (tr!("Пустая порода"), rgb(120, 115, 110)),
                 rock,
             ),
             (UnitKind::Quarrying, _) => (
-                (name, c),
-                ("Корни и мусор".to_string(), rgb(110, 80, 50)),
+                (name.into(), c),
+                (tr!("Корни и мусор"), rgb(110, 80, 50)),
                 rock,
             ),
             _ => (
-                (format!("{name}: спелое"), c),
-                ("Зелёное".to_string(), rgb(90, 170, 70)),
+                (tr!("{name}: спелое", name), c),
+                (tr!("Зелёное"), rgb(90, 170, 70)),
                 soil,
             ),
         };
@@ -597,9 +603,13 @@ impl Stack {
                 // вес места — по весу единицы товара, не больше того, что поднимает человек
                 let units = (25.0 / p.def().kg).floor().max(1.0);
                 let kg = (units * p.def().kg).min(p.def().kg.max(25.0));
-                format!("{} · {:.0} кг", p.def().name, kg)
+                tr!(
+                    "{product} · {kg} кг",
+                    product = p.def().name,
+                    kg = num(kg, 0)
+                )
             }
-            None => "Груз · 20 кг".into(),
+            None => tr!("Груз · 20 кг"),
         };
         Self {
             label,
@@ -673,11 +683,11 @@ impl Stack {
             0.18,
             1.0,
             0.1,
-            format!(
-                "{} · место {} из {}",
-                self.label,
-                (self.placed.len() + 1).min(Self::COUNT),
-                Self::COUNT
+            tr!(
+                "{cargo} · место {place} из {total}",
+                cargo = &self.label,
+                place = (self.placed.len() + 1).min(Self::COUNT),
+                total = Self::COUNT
             ),
             MUTED,
         ));
@@ -850,7 +860,11 @@ impl Cashier {
             0.0,
             1.0,
             0.1,
-            format!("Покупатель {} из {}", self.served + 1, Self::TOTAL),
+            tr!(
+                "Покупатель {number} из {total}",
+                number = self.served + 1,
+                total = Self::TOTAL
+            ),
             MUTED,
         ));
         let basket: Vec<String> = c
@@ -871,7 +885,7 @@ impl Cashier {
             0.1,
             1.0,
             0.14,
-            format!("Корзина: {}", basket.join(" · ")),
+            tr!("Корзина: {goods}", goods = basket.join(" · ")),
             TEXT,
         ));
         let left = (1.0 - self.elapsed / Self::LIMIT).max(0.0);
@@ -894,10 +908,10 @@ impl Cashier {
                 0.32,
                 1.0,
                 0.12,
-                format!(
-                    "К оплате {} · дал {} · сдача?",
-                    money(self.total()),
-                    money(c.paid)
+                tr!(
+                    "К оплате {total} · дал {paid} · сдача?",
+                    total = money(self.total()),
+                    paid = money(c.paid)
                 ),
                 GOLD,
             ));
@@ -938,9 +952,9 @@ impl Cashier {
 /// Деньги с центами, если они есть.
 fn money(v: f64) -> String {
     if (v - v.round()).abs() < 0.005 {
-        di_core::format::money(v)
+        di_core::format::money(v).to_string()
     } else {
-        format!("${v:.2}")
+        price(v, 2).to_string()
     }
 }
 
@@ -949,62 +963,63 @@ fn money(v: f64) -> String {
 
 #[derive(Clone, Debug)]
 struct Assembly {
-    steps: Vec<String>,
-    buttons: Vec<String>,
+    steps: Vec<Phrase>,
+    buttons: Vec<Phrase>,
     step: usize,
     t: f32,
     show: f32,
 }
 
 impl Assembly {
-    fn operation(b: Building) -> &'static str {
+    fn operation(b: Building) -> Key {
         use Building::*;
         match b {
-            FoodPlant => "Варка",
-            Dairy => "Пастеризация",
-            MeatPlant => "Разделка",
-            Confectionery => "Выпечка",
-            Drinks => "Розлив",
-            Petrochem => "Перегонка",
-            TechPlant => "Пайка плат",
-            CarPlant => "Сварка кузова",
-            _ => "Обработка",
+            FoodPlant => Key("Варка"),
+            Dairy => Key("Пастеризация"),
+            MeatPlant => Key("Разделка"),
+            Confectionery => Key("Выпечка"),
+            Drinks => Key("Розлив"),
+            Petrochem => Key("Перегонка"),
+            TechPlant => Key("Пайка плат"),
+            CarPlant => Key("Сварка кузова"),
+            _ => Key("Обработка"),
         }
     }
 
     fn new(cx: &Context, rng: &mut Rng) -> Self {
-        let mut steps: Vec<String> = cx
+        let mut steps: Vec<Phrase> = cx
             .product
             .map(|p| {
                 p.def()
                     .recipe
                     .iter()
-                    .map(|(i, _)| format!("Загрузить: {}", i.def().name))
+                    .map(|(i, _)| phrase!("Загрузить: {product}", product = i.def().name))
                     .collect()
             })
             .unwrap_or_default();
         if steps.is_empty() {
-            steps.push("Загрузить сырьё".into());
+            steps.push(Key("Загрузить сырьё").into());
         }
         steps.truncate(3);
         steps.push(Self::operation(cx.building).into());
-        steps.push("Контроль и упаковка".into());
+        steps.push(Key("Контроль и упаковка").into());
         let mut buttons = steps.clone();
-        let extra = [
-            "Загрузить: Вода",
-            "Покраска",
-            "Сушка",
-            "Охлаждение",
-            "Шлифовка",
+        // на другом языке воду из рецепта и лишнюю воду тоже нельзя отличить
+        let extra: [Phrase; 5] = [
+            phrase!("Загрузить: {product}", product = Key("Вода")),
+            Key("Покраска").into(),
+            Key("Сушка").into(),
+            Key("Охлаждение").into(),
+            Key("Шлифовка").into(),
         ];
-        let mut pool: Vec<&str> = extra.to_vec();
+        let mut pool = extra;
         rng.shuffle(&mut pool);
         for e in pool {
             if buttons.len() >= 6 {
                 break;
             }
-            if !buttons.iter().any(|b| b == e) {
-                buttons.push(e.into());
+            if !buttons.contains(&e) {
+                buttons.push(e);
             }
         }
         rng.shuffle(&mut buttons);
@@ -1043,7 +1058,7 @@ impl Assembly {
                 0.0,
                 1.0,
                 0.12,
-                "Техкарта — запоминайте…",
+                tr!("Техкарта — запоминайте…"),
                 MUTED,
             ));
             let shown = ((self.t / self.show) * (n as f32 + 0.5)).ceil() as usize;
@@ -1059,7 +1074,11 @@ impl Assembly {
                 0.0,
                 1.0,
                 0.12,
-                format!("Выполните по порядку: шаг {} из {n}", self.step + 1),
+                tr!(
+                    "Выполните по порядку: шаг {step} из {total}",
+                    step = self.step + 1,
+                    total = n
+                ),
                 MUTED,
             ));
             for (i, s) in self.steps.iter().enumerate().take(self.step) {
@@ -1071,7 +1090,7 @@ impl Assembly {
                         0.16,
                         rgb(60, 120, 80),
                     )
-                    .text(format!("готово: {s}")),
+                    .text(tr!("готово: {step}", step = s)),
                 );
             }
             for (i, b) in self.buttons.iter().enumerate() {
@@ -1174,14 +1193,14 @@ impl Flyers {
         let mut out = vec![
             Shape::rect(0.0, 0.15, 1.0, 0.7, rgb(70, 72, 80)),
             Shape::rect(0.0, 0.48, 1.0, 0.02, rgb(200, 200, 200)),
-            Shape::label(0.42, 0.86, 0.16, 0.14, "Вы", GOLD),
+            Shape::label(0.42, 0.86, 0.16, 0.14, tr!("Вы"), GOLD),
         ];
         for (i, p) in self.people.iter().enumerate() {
             let y = 0.18 + p.lane as f32 * 0.34;
             let (text, c) = match (p.served, p.keen) {
-                (true, _) => ("взял", rgb(90, 150, 90)),
-                (false, true) => ("смотрит 👀", rgb(90, 160, 230)),
-                (false, false) => ("спешит", rgb(150, 110, 110)),
+                (true, _) => (tr!("взял"), rgb(90, 150, 90)),
+                (false, true) => (tr!("смотрит {eyes}", eyes = "👀"), rgb(90, 160, 230)),
+                (false, false) => (tr!("спешит"), rgb(150, 110, 110)),
             };
             let mut s = Shape::button(p.x, y, 0.12, 0.28, text, c, i);
             s.text = s.text.replace(" 👀", "");
@@ -1248,16 +1267,16 @@ impl Titration {
         let mut out = Vec::new();
         let target = self.targets[self.round.min(2)];
         let what = if self.bank {
-            "Прогноз"
+            tr!("Прогноз")
         } else {
-            "Колба"
+            tr!("Колба")
         };
         out.push(Shape::label(
             0.0,
             0.0,
             1.0,
             0.1,
-            format!("{what} {} из 3", self.round + 1),
+            tr!("{task} {number} из 3", task = what, number = self.round + 1),
             MUTED,
         ));
         let (x, w, top, h) = (0.4, 0.2, 0.12, 0.84);
@@ -1286,7 +1305,7 @@ impl Titration {
             top + h * (1.0 - target) - 0.05,
             0.2,
             0.1,
-            "метка",
+            tr!("метка"),
             GOLD,
         ));
         out
@@ -1359,7 +1378,11 @@ impl Count {
                 0.0,
                 1.0,
                 0.1,
-                format!("Вкладчик {} из {}", self.clients + 1, Self::CLIENTS),
+                tr!(
+                    "Вкладчик {number} из {total}",
+                    number = self.clients + 1,
+                    total = Self::CLIENTS
+                ),
                 MUTED,
             ),
             Shape::label(
@@ -1367,7 +1390,7 @@ impl Count {
                 0.1,
                 1.0,
                 0.14,
-                format!("Сумма вклада: {}", money(self.goal)),
+                tr!("Сумма вклада: {goal}", goal = money(self.goal)),
                 TEXT,
             ),
             Shape::label(
@@ -1375,7 +1398,7 @@ impl Count {
                 0.24,
                 1.0,
                 0.12,
-                format!("Отсчитано: {}", money(self.counted)),
+                tr!("Отсчитано: {counted}", counted = money(self.counted)),
                 if self.counted > self.goal {
                     DANGER
                 } else {
@@ -1394,13 +1417,13 @@ impl Count {
                 i,
             ));
         }
-        out.push(Shape::button(0.01, 0.74, 0.48, 0.24, "Сброс", CELL, 4));
+        out.push(Shape::button(0.01, 0.74, 0.48, 0.24, tr!("Сброс"), CELL, 4));
         out.push(Shape::button(
             0.51,
             0.74,
             0.48,
             0.24,
-            "Готово",
+            tr!("Готово"),
             rgb(60, 110, 200),
             5,
         ));
@@ -1423,7 +1446,7 @@ impl Count {
 
 #[derive(Clone, Debug)]
 struct Application {
-    who: &'static str,
+    who: Key,
     revenue: f64,
     payment: f64,
 }
@@ -1439,19 +1462,19 @@ struct Underwrite {
 impl Underwrite {
     const TOTAL: u32 = 4;
     const LIMIT: f64 = 0.4;
-    const WHO: [&'static str; 6] = [
-        "Пекарня",
-        "Автомастерская",
-        "Ферма",
-        "Кафе",
-        "Типография",
-        "Аптека",
+    const WHO: [Key; 6] = [
+        Key("Пекарня"),
+        Key("Автомастерская"),
+        Key("Ферма"),
+        Key("Кафе"),
+        Key("Типография"),
+        Key("Аптека"),
     ];
 
     fn new(rng: &mut Rng) -> Self {
         let mut u = Self {
             app: Application {
-                who: "",
+                who: Key(""),
                 revenue: 0.0,
                 payment: 0.0,
             },
@@ -1504,16 +1527,27 @@ impl Underwrite {
                 0.0,
                 1.0,
                 0.1,
-                format!("Заявка {} из {}", self.done + 1, Self::TOTAL),
+                tr!(
+                    "Заявка {number} из {total}",
+                    number = self.done + 1,
+                    total = Self::TOTAL
+                ),
                 MUTED,
             ),
-            Shape::label(0.0, 0.12, 1.0, 0.14, format!("Заёмщик: {}", a.who), TEXT),
+            Shape::label(
+                0.0,
+                0.12,
+                1.0,
+                0.14,
+                tr!("Заёмщик: {who}", who = a.who),
+                TEXT,
+            ),
             Shape::label(
                 0.0,
                 0.26,
                 1.0,
                 0.12,
-                format!("Выручка в месяц: {}", money(a.revenue)),
+                tr!("Выручка в месяц: {revenue}", revenue = money(a.revenue)),
                 TEXT,
             ),
             Shape::label(
@@ -1521,11 +1555,11 @@ impl Underwrite {
                 0.38,
                 1.0,
                 0.12,
-                format!("Платёж по кредиту: {}", money(a.payment)),
+                tr!("Платёж по кредиту: {payment}", payment = money(a.payment)),
                 GOLD,
             ),
-            Shape::button(0.01, 0.6, 0.48, 0.36, "Одобрить", rgb(60, 140, 80), 0),
-            Shape::button(0.51, 0.6, 0.48, 0.36, "Отказать", DANGER, 1),
+            Shape::button(0.01, 0.6, 0.48, 0.36, tr!("Одобрить"), rgb(60, 140, 80), 0),
+            Shape::button(0.51, 0.6, 0.48, 0.36, tr!("Отказать"), DANGER, 1),
         ]
     }
     fn bot(&self) -> Option<Input> {
@@ -1540,7 +1574,7 @@ impl Underwrite {
 struct Appraise {
     area: f64,
     per_meter: f64,
-    district: &'static str,
+    district: Key,
     options: [f64; 3],
     done: u32,
     right: u32,
@@ -1549,18 +1583,18 @@ struct Appraise {
 
 impl Appraise {
     const TOTAL: u32 = 3;
-    const DISTRICTS: [(&'static str, f64); 4] = [
-        ("Центр", 2400.0),
-        ("Жилой район", 1500.0),
-        ("Частный сектор", 1100.0),
-        ("У промзоны", 800.0),
+    const DISTRICTS: [(Key, f64); 4] = [
+        (Key("Центр"), 2400.0),
+        (Key("Жилой район"), 1500.0),
+        (Key("Частный сектор"), 1100.0),
+        (Key("У промзоны"), 800.0),
     ];
 
     fn new(rng: &mut Rng) -> Self {
         let mut a = Self {
             area: 0.0,
             per_meter: 0.0,
-            district: "",
+            district: Key(""),
             options: [0.0; 3],
             done: 0,
             right: 0,
@@ -1610,7 +1644,11 @@ impl Appraise {
                 0.0,
                 1.0,
                 0.1,
-                format!("Квартира {} из {}", self.done + 1, Self::TOTAL),
+                tr!(
+                    "Квартира {number} из {total}",
+                    number = self.done + 1,
+                    total = Self::TOTAL
+                ),
                 MUTED,
             ),
             Shape::label(
@@ -1618,7 +1656,11 @@ impl Appraise {
                 0.12,
                 1.0,
                 0.13,
-                format!("Район: {} · {} за м²", self.district, money(self.per_meter)),
+                tr!(
+                    "Район: {district} · {price} за м²",
+                    district = self.district,
+                    price = money(self.per_meter)
+                ),
                 TEXT,
             ),
             Shape::label(
@@ -1626,7 +1668,7 @@ impl Appraise {
                 0.26,
                 1.0,
                 0.13,
-                format!("Площадь: {:.0} м²", self.area),
+                tr!("Площадь: {area} м²", area = num(self.area, 0)),
                 GOLD,
             ),
         ];
@@ -1705,7 +1747,7 @@ mod tests {
                 let (b, i) = (best.result().unwrap(), idle.result().unwrap());
                 assert!(b >= 0.85, "{unit:?}, зерно {seed}: бот набрал {b}");
                 assert!(i <= 0.35, "{unit:?}: без игрока {i}");
-                assert_eq!(best.verdict(), Some("Отлично!"));
+                assert_eq!(best.verdict(), Some(Key("Отлично!")));
                 assert!(!best.closed());
                 best.update(RESULT_PAUSE + 0.01);
                 assert!(best.closed());
@@ -1749,6 +1791,6 @@ mod tests {
             unreachable!()
         };
         assert_eq!(a.steps[0], "Загрузить: Пшеница");
-        assert_eq!(a.steps.last().unwrap(), "Контроль и упаковка");
+        assert_eq!(a.steps.last().unwrap().ru(), "Контроль и упаковка");
     }
 }

@@ -3,6 +3,7 @@
 //! перед этим [`Setup::checked`] проверяет каждое поле.
 
 use crate::config::START_CASH;
+use di_lang::{Key, Phrase, phrase};
 
 /// Ботов в партии по умолчанию.
 pub const BOTS: u8 = 12;
@@ -45,12 +46,12 @@ impl Frequency {
         }
     }
 
-    pub fn name(self) -> &'static str {
+    pub fn name(self) -> Key {
         match self {
-            Self::Never => "Нет",
-            Self::Rare => "Реже",
-            Self::Normal => "Как в оригинале",
-            Self::Often => "Чаще",
+            Self::Never => Key("Нет"),
+            Self::Rare => Key("Реже"),
+            Self::Normal => Key("Как в оригинале"),
+            Self::Often => Key("Чаще"),
         }
     }
 
@@ -158,21 +159,21 @@ impl Setup {
     }
 
     /// Проверка настроек от меню или от клиента сети.
-    pub fn checked(self) -> Result<Self, String> {
+    pub fn checked(self) -> Result<Self, Phrase> {
         let cash_ok = |c: f64| (MIN_CASH..=MAX_CASH).contains(&c);
         if !cash_ok(self.start_cash) || !cash_ok(self.bot_cash) {
-            return Err(format!(
-                "Начальный капитал — от {} до {}",
-                crate::format::money(MIN_CASH),
-                crate::format::money(MAX_CASH)
+            return Err(phrase!(
+                "Начальный капитал — от {min_cash} до {max_cash}",
+                min_cash = crate::format::money(MIN_CASH),
+                max_cash = crate::format::money(MAX_CASH)
             ));
         }
         let b = self.bots;
         if b.total() > MAX_BOTS {
-            return Err(format!("Ботов не больше {MAX_BOTS}"));
+            return Err(phrase!("Ботов не больше {max_bots}", max_bots = MAX_BOTS));
         }
         if b.total() > 0 && (b.strong == 0 || b.medium == 0 || b.weak == 0) {
-            return Err("Нужно хотя бы по одному боту каждой силы".into());
+            return Err(phrase!("Нужно хотя бы по одному боту каждой силы"));
         }
         Ok(self)
     }

@@ -11,6 +11,7 @@ use crate::{
 };
 use bevy::{prelude::*, window::PrimaryWindow};
 use di_game::lobby::{self, Lobby, Play, Preferences};
+use di_lang::tr;
 
 pub struct NavigationPlugin;
 
@@ -84,7 +85,7 @@ fn finish(
         menu.error(save.info.clone());
     }
     *save = SaveState::default();
-    window.title = "Денежная империя".into();
+    window.title = tr!("Денежная империя");
     if let Some(active) = active {
         commands.entity(active.root).despawn();
         commands.remove_resource::<ActiveCity>();

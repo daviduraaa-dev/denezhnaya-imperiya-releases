@@ -4,24 +4,25 @@ use super::super::MONTH;
 use crate::Country;
 use crate::economy::Cities;
 use crate::noise::noise;
+use di_lang::{Key, Num, price};
 
 pub struct Corporation {
-    pub name: &'static str,
+    pub name: Key,
     pub base: f64,
 }
 
 keyed_table! {
     pub enum Npc: Corporation {
-        Food = "n1" => Corporation { name: "Столичный продовольственный трест", base: 38.0 },
-        Oil = "n2" => Corporation { name: "Северная нефтегазовая", base: 64.0 },
-        Steel = "n3" => Corporation { name: "Уральская сталь", base: 45.0 },
-        Radio = "n4" => Corporation { name: "Радиозавод «Импульс»", base: 52.0 },
-        Cars = "n5" => Corporation { name: "Автоконцерн «Магистраль»", base: 71.0 },
-        Pharma = "n6" => Corporation { name: "Фармкомбинат «Здравица»", base: 57.0 },
-        Materials = "n7" => Corporation { name: "Стройматериалы «Монолит»", base: 29.0 },
-        Retail = "n8" => Corporation { name: "Торговая сеть «Каждый день»", base: 33.0 },
-        Transport = "n9" => Corporation { name: "Транспортная группа «Пути»", base: 41.0 },
-        Bank = "n10" => Corporation { name: "Народный сберегательный банк", base: 60.0 },
+        Food = "n1" => Corporation { name: Key("Столичный продовольственный трест"), base: 38.0 },
+        Oil = "n2" => Corporation { name: Key("Северная нефтегазовая"), base: 64.0 },
+        Steel = "n3" => Corporation { name: Key("Уральская сталь"), base: 45.0 },
+        Radio = "n4" => Corporation { name: Key("Радиозавод «Импульс»"), base: 52.0 },
+        Cars = "n5" => Corporation { name: Key("Автоконцерн «Магистраль»"), base: 71.0 },
+        Pharma = "n6" => Corporation { name: Key("Фармкомбинат «Здравица»"), base: 57.0 },
+        Materials = "n7" => Corporation { name: Key("Стройматериалы «Монолит»"), base: 29.0 },
+        Retail = "n8" => Corporation { name: Key("Торговая сеть «Каждый день»"), base: 33.0 },
+        Transport = "n9" => Corporation { name: Key("Транспортная группа «Пути»"), base: 41.0 },
+        Bank = "n10" => Corporation { name: Key("Народный сберегательный банк"), base: 60.0 },
     }
 }
 
@@ -98,10 +99,6 @@ pub fn volatility(history: &[f64]) -> f64 {
     (var.sqrt() * 12.0_f64.sqrt()).clamp(0.15, 1.2)
 }
 
-pub fn px(price: f64) -> String {
-    if price >= 1000.0 {
-        format!("${price:.0}")
-    } else {
-        format!("${price:.2}")
-    }
+pub fn px(value: f64) -> Num {
+    price(value, if value >= 1000.0 { 0 } else { 2 })
 }

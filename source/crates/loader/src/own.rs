@@ -6,6 +6,7 @@ use crate::{
     sys::{Site, file_version},
     update::{download, explain, read_release, remove, rename},
 };
+use di_lang::{Key, Phrase};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -17,7 +18,7 @@ const LOADER: &str = "denezhnaya-imperiya-loader.exe";
 const LATEST: &str = "loader.txt";
 
 /// `true` — на месте `exe` лежит новый загрузчик, его пора открыть. При ошибке остаётся прежний.
-pub fn renew(exe: &Path, site: &Site, started: impl FnOnce()) -> Result<bool, String> {
+pub fn renew(exe: &Path, site: &Site, started: impl FnOnce()) -> Result<bool, Phrase> {
     let release = read_release(site, LATEST)?;
     if file_version(exe).is_none_or(|own| own >= release.version) {
         return Ok(false);
@@ -26,7 +27,7 @@ pub fn renew(exe: &Path, site: &Site, started: impl FnOnce()) -> Result<bool, St
     let new = with(exe, "new");
     let result = download(site, LOADER, &release, &new, &mut |_| true).and_then(|()| {
         if file_version(&new) != Some(release.version) {
-            return Err("На сервере лежит не тот загрузчик.".into());
+            return Err(Key("На сервере лежит не тот загрузчик.").into());
         }
         let old = with(exe, "old");
         remove(&old)

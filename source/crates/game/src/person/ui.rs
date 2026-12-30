@@ -3,6 +3,7 @@
 
 use bevy::{picking::events::PointerClick, prelude::*};
 use di_core::{Command, Stat};
+use di_lang::tr;
 
 use super::{
     Toast, Walking, Work,
@@ -189,7 +190,7 @@ fn bar(
     let (mut text, mut tint, mut visibility) = bar.into_inner();
     let (line, c) = match (&toast.message, &toast.prompt) {
         (Some((m, ok)), _) => (
-            m.clone(),
+            m.to_string(),
             if *ok {
                 Color::srgb_u8(150, 240, 140)
             } else {
@@ -232,11 +233,9 @@ fn field(
         return;
     };
     visibility.set_if_neq(Visibility::Inherited);
-    if title.0 != game.title {
-        title.0 = game.title.clone();
-    }
+    title.set_if_neq(Text(game.title.to_string()));
     let hint_text = game.verdict().map_or_else(
-        || format!("{}   ·   Esc — сдаться", game.hint),
+        || tr!("{hint}   ·   Esc — сдаться", hint = game.hint),
         String::from,
     );
     if hint.0 != hint_text {
@@ -342,7 +341,7 @@ fn sheet_draw(
     let f = |size: f32| TextFont::from_font_size(size).with_font(font.0.clone());
     if !lines.is_empty() {
         commands.spawn((
-            Text::new("Персонаж  ·  C — закрыть"),
+            Text::new(tr!("Персонаж  ·  C — закрыть")),
             f(20.0),
             TextColor(GOLD),
             ChildOf(root),

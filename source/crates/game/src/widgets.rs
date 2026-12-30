@@ -3,8 +3,16 @@
 //! объёмом и бликом при наведении (`di_game::lobby::button_finish`). Здесь только вид: что
 //! показывать, решают модули окон.
 
-use bevy::{picking::hover::HoverMap, prelude::*};
-use di_game::lobby::{Feedback, button_finish};
+use bevy::{
+    input::{
+        InputSystems,
+        keyboard::{Key, KeyboardInput, keyboard_input_system},
+    },
+    picking::hover::HoverMap,
+    prelude::*,
+};
+use di_game::lobby::{Feedback, Spoken, button_finish};
+use di_lang::Phrase;
 
 pub const INK: Color = Color::srgba(0.035, 0.076, 0.13, 0.97);
 pub const EDGE: Color = Color::srgb_u8(170, 139, 88);
@@ -21,6 +29,15 @@ pub struct WidgetsPlugin;
 impl Plugin for WidgetsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, load_font)
+            .add_systems(Update, retell.run_if(resource_exists_and_changed::<Spoken>))
+            .add_systems(
+                Update,
+                astray.run_if(|| di_lang::current() == di_lang::Lang::Long),
+            )
+            .add_systems(
+                PreUpdate,
+                letter_m.after(keyboard_input_system).in_set(InputSystems),
+            )
             .add_systems(PreUpdate, hover.after(bevy::picking::PickingSystems::Last));
     }
 }
@@ -31,6 +48,47 @@ pub struct UiFont(pub Handle<Font>);
 
 fn load_font(mut commands: Commands, assets: Res<AssetServer>) {
     commands.insert_resource(UiFont(assets.load("fonts/FiraSans-Bold.ttf")));
+}
+
+/// Надпись, которая ставится один раз и живёт долго: при смене языка её надо написать заново.
+#[derive(Component, Clone)]
+#[require(Text)]
+pub struct Said(pub Phrase);
+
+fn retell(mut labels: Query<(&Said, &mut Text)>) {
+    for (said, mut text) in &mut labels {
+        text.0 = said.0.to_string();
+    }
+}
+
+/// Такая надпись вместе с текстом на нынешнем языке.
+pub fn said(phrase: impl Into<Phrase>) -> impl Bundle {
+    let phrase = phrase.into();
+    (Text::new(phrase.to_string()), Said(phrase))
+}
+
+/// Игра читает место клавиши, а «M» на французской клавиатуре стоит справа от «L»: карту
+/// открывает и буква. Остальные буквы подсказок стоят на своих местах.
+fn letter_m(mut typed: MessageReader<KeyboardInput>, mut keys: ResMut<ButtonInput<KeyCode>>) {
+    for input in typed.read().filter(|i| i.key_code != KeyCode::KeyM) {
+        if matches!(&input.logical_key, Key::Character(c) if c.eq_ignore_ascii_case("m")) {
+            if input.state.is_pressed() {
+                keys.press(KeyCode::KeyM);
+            } else {
+                keys.release(KeyCode::KeyM);
+            }
+        }
+    }
+}
+
+/// `--lang long`: кириллица на экране — надпись, которая обошла перевод.
+fn astray(texts: Query<&Text, Changed<Text>>, mut told: Local<std::collections::HashSet<String>>) {
+    for text in &texts {
+        let russian = text.0.chars().any(|c| ('А'..='я').contains(&c));
+        if russian && told.insert(text.0.clone()) {
+            println!("мимо перевода: {:?}", text.0);
+        }
+    }
 }
 
 /// Кнопка окна в партии: наведение и нажатие подсвечивают её.
@@ -50,9 +108,9 @@ fn hover(
     }
 }
 
-pub fn text(font: &Handle<Font>, s: impl Into<String>, size: f32, color: Color) -> impl Bundle {
+pub fn text(font: &Handle<Font>, s: impl ToString, size: f32, color: Color) -> impl Bundle {
     (
-        Text::new(s.into()),
+        Text::new(s.to_string()),
         TextFont::from_font_size(size).with_font(font.clone()),
         TextColor(color),
         Pickable::IGNORE,
@@ -96,7 +154,7 @@ pub fn row() -> Node {
 pub fn button(
     parent: &mut ChildSpawnerCommands,
     font: &Handle<Font>,
-    label: &str,
+    label: impl ToString,
     color: Color,
     key: impl Bundle,
 ) {
@@ -107,11 +165,12 @@ pub fn button(
 pub fn button_with(
     parent: &mut ChildSpawnerCommands,
     font: &Handle<Font>,
-    label: &str,
+    label: impl ToString,
     color: Color,
     key: impl Bundle,
     label_key: impl Bundle,
 ) {
+    let label = label.to_string();
     let size = if label.contains('\n') { 13. } else { 14. };
     let fg = if color == GOLD { INK } else { Color::WHITE };
     parent

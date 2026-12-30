@@ -10,6 +10,7 @@ mod reference;
 use std::sync::LazyLock;
 
 use bevy_tasks::{TaskPool, TaskPoolBuilder};
+use di_core::Phrase;
 use di_core::company::OwnedBuilding;
 use di_core::country::SEED;
 use di_core::{
@@ -62,7 +63,7 @@ fn world(companies: usize) -> World {
     world.companies = (0..companies)
         .map(|i| {
             let mut company = Company::new(CompanyStage::Sole);
-            company.name = format!("Компания {i}");
+            company.name = Phrase::raw(format!("Компания {i}"));
             company.cash = 1e6;
             company
         })

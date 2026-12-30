@@ -128,7 +128,7 @@ fn main() {
                     println!(
                         "  {:<22} {:>+10.0} сверх, зарплата {paid:>8.0}, решений {done:>4}, {:.2} мс",
                         if roles.len() == 1 {
-                            roles[0].def().name
+                            roles[0].def().name.ru()
                         } else {
                             "все пятеро"
                         },

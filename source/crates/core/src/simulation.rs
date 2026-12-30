@@ -14,6 +14,7 @@ use crate::{
     setup::Setup,
 };
 use bevy_tasks::{ComputeTaskPool, IoTaskPool, Task, TaskPool, TaskPoolBuilder, block_on};
+use di_lang::{Key, Phrase, phrase};
 use std::collections::BTreeMap;
 use std::sync::{
     Arc, Mutex,
@@ -35,10 +36,10 @@ pub enum Event {
         recovered: bool,
     },
     Reply(Reply),
-    Saved(Result<u32, String>),
-    LoadError(String),
+    Saved(Result<u32, Phrase>),
+    LoadError(Phrase),
     /// Партия хозяина закончилась для этого игрока: причина для меню.
-    Closed(String),
+    Closed(Phrase),
 }
 
 enum Request {
@@ -50,7 +51,7 @@ enum Request {
 }
 
 /// Ответ игроку, подключённому по сети. Вызывается в потоке расчёта и не должен ждать.
-type Answer<T> = Box<dyn FnOnce(Result<T, String>) + Send>;
+type Answer<T> = Box<dyn FnOnce(Result<T, Phrase>) + Send>;
 
 /// Просьбы сервера сетевой партии.
 pub(crate) enum Remote {
@@ -66,7 +67,7 @@ pub(crate) enum Remote {
     Act {
         player: CompanyId,
         action: Command,
-        answer: Answer<String>,
+        answer: Answer<Phrase>,
     },
 }
 
@@ -78,7 +79,7 @@ pub(crate) struct Door {
 }
 
 impl Door {
-    pub fn send(&self, request: Remote) -> Result<(), String> {
+    pub fn send(&self, request: Remote) -> Result<(), Phrase> {
         enqueue(&self.requests, Request::Remote(request))
     }
 
@@ -92,10 +93,10 @@ impl Door {
     }
 }
 
-fn enqueue(requests: &SyncSender<Request>, request: Request) -> Result<(), String> {
+fn enqueue(requests: &SyncSender<Request>, request: Request) -> Result<(), Phrase> {
     requests.try_send(request).map_err(|e| match e {
-        mpsc::TrySendError::Full(_) => "Слишком много команд".into(),
-        mpsc::TrySendError::Disconnected(_) => "Расчёт игры остановлен".into(),
+        mpsc::TrySendError::Full(_) => phrase!("Слишком много команд"),
+        mpsc::TrySendError::Disconnected(_) => phrase!("Расчёт игры остановлен"),
     })
 }
 
@@ -172,7 +173,7 @@ impl Simulation {
                         false,
                     ),
                     Err(e) => {
-                        let _ = tx.send(Event::LoadError(e.to_string()));
+                        let _ = tx.send(Event::LoadError(e.into()));
                         return;
                     }
                 };
@@ -208,14 +209,14 @@ impl Simulation {
         self.events.try_lock().ok()?.try_recv().ok()
     }
 
-    pub fn send(&self, action: Command) -> Result<(), String> {
+    pub fn send(&self, action: Command) -> Result<(), Phrase> {
         self.enqueue(Request::Action(action))
     }
-    pub fn save(&self) -> Result<(), String> {
+    pub fn save(&self) -> Result<(), Phrase> {
         self.enqueue(Request::Save)
     }
 
-    fn enqueue(&self, request: Request) -> Result<(), String> {
+    fn enqueue(&self, request: Request) -> Result<(), Phrase> {
         enqueue(&self.requests, request)
     }
 
@@ -321,7 +322,7 @@ impl Worker {
             let result = store
                 .save(slot, &game, &map)
                 .map(|()| game.world.cities.day)
-                .map_err(|e| e.to_string());
+                .map_err(Phrase::from);
             let ok = result.is_ok();
             if tx.send(Event::Saved(result)).is_err() && !ok {
                 eprintln!("Не удалось сохранить игру");
@@ -340,8 +341,8 @@ impl Worker {
         match request {
             Remote::Open(nickname) => {
                 let company = &mut game.world.companies[game.player.index()];
-                if company.name == "Моя компания" {
-                    company.name = format!("Компания {nickname}");
+                if company.name.is(Key("Моя компания")) {
+                    company.name = phrase!("Компания {nickname}", nickname = &nickname);
                 }
                 game.nickname = nickname;
                 self.patience = Some(Patience::default());

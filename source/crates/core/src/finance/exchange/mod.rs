@@ -12,6 +12,7 @@ use crate::economy::Cities;
 use crate::format::money;
 use crate::rounding::round2;
 use crate::{CompanyId, CompanyStage, Country, World};
+use di_lang::{Key, phrase};
 use std::collections::{BTreeMap, VecDeque};
 
 pub use bonds::*;
@@ -167,22 +168,26 @@ impl World {
         let next = self.companies[id.index()]
             .stage
             .next()
-            .ok_or("Высшая стадия уже достигнута")?;
+            .ok_or(Key("Высшая стадия уже достигнута"))?;
         let def = next.def();
         let worth = self.net_worth(id);
         if worth < def.need {
-            return Err(format!(
-                "Для {} нужен капитал {} (сейчас {})",
-                def.name,
-                money(def.need),
-                money(worth)
+            return Err(phrase!(
+                "Для {stage} нужен капитал {need} (сейчас {worth})",
+                stage = def.name,
+                need = money(def.need),
+                worth = money(worth)
             ));
         }
         self.companies[id.index()].stage = next;
         if next == CompanyStage::Public {
             self.publish(id);
         }
-        Ok(format!("Компания стала {}: {}", def.name, def.perks))
+        Ok(phrase!(
+            "Компания стала {stage}: {perks}",
+            stage = def.name,
+            perks = def.perks
+        ))
     }
 
     /// Повторная публикация меняет оценку, но не создаёт новый выпуск.
@@ -276,7 +281,10 @@ impl World {
                 o.issuer != id
             });
             if held || bonds {
-                c.notify(format!("Банкротство АО «{name}»: бумаги списаны"));
+                c.notify(phrase!(
+                    "Банкротство АО «{name}»: бумаги списаны",
+                    name = &name
+                ));
             }
         }
         self.exchange.listings.remove(&stock);

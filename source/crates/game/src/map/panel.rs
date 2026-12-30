@@ -14,11 +14,11 @@ use di_core::{
     cosmetics::{Decor, Look, Skin},
     country::{Fare, Haulier, HaulierId},
     finance::TariffPart,
-    format::money,
     rules,
     templates::{TEMPLATES, Template},
     transport::Carrier,
 };
+use di_lang::{Key, Lang, Phrase, num, price, tr};
 
 use super::{Layer, MapView, sector::Sector};
 use crate::city::{
@@ -27,10 +27,13 @@ use crate::city::{
     simulation::{ActionReply, Current, Session},
 };
 pub use crate::lines::Tone;
+use crate::lines::money;
 use crate::lines::{self, Act as Press, Field, Live, Scrolls, Shown, Typed};
 use crate::sound::Cue;
 use crate::stickers::Sticker;
-use crate::widgets::{CELL, EDGE, GOLD, INK, LIGHT, OFF, UiFont, button, card, card_node, text};
+use crate::widgets::{
+    CELL, EDGE, GOLD, INK, LIGHT, OFF, UiFont, button, card, card_node, said, text,
+};
 
 pub struct PanelPlugin;
 
@@ -148,7 +151,7 @@ pub struct Panel {
     /// Отдел, которому выбирают перевозчика.
     pub carriers: Option<UnitRef>,
     /// Последний ответ экономики на команду с карты.
-    pub status: Option<Result<String, String>>,
+    pub status: Option<di_core::finance::Reply>,
     /// Клетка и здание на ней: при смене — прокрутка и вопрос о сносе сбрасываются.
     shown: Option<(PlotId, Option<BuildingId>)>,
     /// Ждём ответа на свою команду.
@@ -180,10 +183,22 @@ pub fn styles(catalog: &Catalog, kind: Building) -> Vec<String> {
             if name.is_empty() {
                 id.clone()
             } else {
-                name.clone()
+                style_name(name)
             }
         })
         .collect()
+}
+
+/// Название вида из каталога моделей: части через точку переводятся по одной.
+fn style_name(name: &str) -> String {
+    // без перевода: «вариант» и «вид» здесь — слова из каталога
+    let part = |part: &str| match part.split_once(' ') {
+        Some(("вариант", number)) => tr!("вариант {number}", number),
+        Some(("вид", number)) => tr!("вид {number}", number),
+        _ => di_lang::translated(part),
+    };
+    let parts: Vec<_> = name.split(" · ").map(part).collect();
+    parts.join(" · ")
 }
 
 pub fn template_cost(t: &Template, price: f64) -> f64 {
@@ -202,71 +217,87 @@ pub fn contents(cx: &Context, panel: &Panel) -> Vec<Line> {
     };
     let (city, p) = (site.city, site.plot);
     let mut out = Vec::new();
-    let title = |out: &mut Vec<Line>, t: &str| out.push(Line::Title(t.into()));
+    let title = |out: &mut Vec<Line>, t: String| out.push(Line::Title(t));
     let note = |out: &mut Vec<Line>, t: String| out.push(Line::Note(t));
     let text = |out: &mut Vec<Line>, t: String| out.push(Line::Text(t));
 
     let district = city
         .districts
         .get(usize::from(p.district))
-        .map_or("", |d| d.name);
+        .map_or(Key(""), |d| d.name);
     let zone = p.zone.def().name;
-    let mut place = district.to_owned();
+    let mut place = district.to_string();
     if district != zone {
         place += &format!(" ({})", zone.to_lowercase());
     }
-    let place = format!("{place} · {} · клетка #{}", city.name, plot.0 + 1);
+    let place = tr!(
+        "{place} · {city} · клетка #{plot}",
+        place,
+        city = &city.name,
+        plot = plot.0 + 1
+    );
 
     if p.water {
-        title(&mut out, "Вода");
+        title(&mut out, tr!("Вода"));
         note(&mut out, place);
         note(
             &mut out,
-            "На воде строить нельзя. Клетки берега влажнее — там позже появится рыболовство."
-                .into(),
+            tr!("На воде строить нельзя. Клетки берега влажнее — там позже появится рыболовство."),
         );
         return out;
     }
 
     if let Some(pk) = &panel.picker {
         let names = styles(catalog, pk.kind);
-        title(&mut out, "Вид здания");
+        title(&mut out, tr!("Вид здания"));
         note(&mut out, place);
         let name = names.get(usize::from(pk.index)).map_or("", String::as_str);
         text(
             &mut out,
-            format!("{name}  ·  {} из {}", pk.index + 1, names.len()),
+            tr!(
+                "{name}  ·  {number} из {count}",
+                name,
+                number = pk.index + 1,
+                count = names.len()
+            ),
         );
         note(
             &mut out,
-            "Макет показан на клетке. Листайте виды и подтвердите.".into(),
+            tr!("Макет показан на клетке. Листайте виды и подтвердите."),
         );
         out.push(Line::Row(vec![
-            ("← Назад".into(), Action::Turn(-1), Tone::Plain),
-            ("Дальше →".into(), Action::Turn(1), Tone::Plain),
+            (tr!("← Назад"), Action::Turn(-1), Tone::Plain),
+            (tr!("Дальше →"), Action::Turn(1), Tone::Plain),
         ]));
         out.push(Line::Button(pk.label.clone(), Action::Confirm, Tone::Go));
-        out.push(Line::Button("Отмена".into(), Action::Cancel, Tone::Plain));
+        out.push(Line::Button(tr!("Отмена"), Action::Cancel, Tone::Plain));
         return out;
     }
 
     let climate = |out: &mut Vec<Line>| {
-        let shore = if p.shore { " · берег" } else { "" };
+        let shore = if p.shore {
+            tr!(" · берег")
+        } else {
+            String::new()
+        };
         text(
             out,
-            format!(
-                "Почва {} · {}°C · влажность {}%{shore}",
-                p.fertility, p.temp, p.humidity
+            tr!(
+                "Почва {fertility} · {temp}°C · влажность {humidity}%{shore}",
+                fertility = p.fertility,
+                temp = p.temp,
+                humidity = p.humidity,
+                shore
             ),
         );
         let crops: Vec<_> = [Product::Wheat, Product::Cotton, Product::Milk]
             .iter()
             .map(|&c| {
                 let name = c.def().name.to_lowercase();
-                format!("{name} ×{:.2}", rules::crop_yield(c, p))
+                format!("{name} ×{}", num(rules::crop_yield(c, p), 2))
             })
             .collect();
-        note(out, format!("Урожай фермы: {}", crops.join(", ")));
+        note(out, tr!("Урожай фермы: {crops}", crops = crops.join(", ")));
     };
     let company = game.company();
     // скрытое месторождение не видно, пока его не нашла разведка
@@ -274,41 +305,42 @@ pub fn contents(cx: &Context, panel: &Panel) -> Vec<Line> {
 
     if let Some(firm_id) = p.firm {
         let firm = country.firm(firm_id);
-        title(&mut out, &firm.name);
-        note(&mut out, format!("{place} · NPC-фирма"));
+        title(&mut out, firm.name.to_string());
+        note(&mut out, tr!("{place} · NPC-фирма", place));
         let firms = &game.world.firms;
         for (offer, live) in firm.offers.iter().zip(firms.offers_of(firm_id)) {
             text(
                 &mut out,
-                format!(
-                    "Опт: {} — ${:.2}, кач. {}, склад {}",
-                    offer.product.def().name,
-                    live.price.now,
-                    offer.quality as i64,
-                    live.stock.floor() as i64
+                tr!(
+                    "Опт: {product} — {price}, кач. {quality}, склад {stock}",
+                    product = offer.product.def().name,
+                    price = price(live.price.now, 2),
+                    quality = offer.quality as i64,
+                    stock = live.stock.floor() as i64
                 ),
             );
         }
         for (shelf, live) in firm.retail.iter().zip(firms.shelves_of(firm_id)) {
             text(
                 &mut out,
-                format!(
-                    "Розница: {} — ${:.2}, кач. {}, бренд {}",
-                    shelf.product.def().name,
-                    live.price.now,
-                    shelf.quality as i64,
-                    shelf.brand as i64
+                tr!(
+                    "Розница: {product} — {price}, кач. {quality}, бренд {brand}",
+                    product = shelf.product.def().name,
+                    price = price(live.price.now, 2),
+                    quality = shelf.quality as i64,
+                    brand = shelf.brand as i64
                 ),
             );
         }
         note(
             &mut out,
             if firm.offers.is_empty() {
-                "Конкурент в рознице: делит спрос города с вашими магазинами."
+                tr!("Конкурент в рознице: делит спрос города с вашими магазинами.")
             } else {
-                "Можно подключить поставщиком в отделе закупки (из другого города — дороже перевозка)."
-            }
-            .into(),
+                tr!(
+                    "Можно подключить поставщиком в отделе закупки (из другого города — дороже перевозка)."
+                )
+            },
         );
         return out;
     }
@@ -316,32 +348,33 @@ pub fn contents(cx: &Context, panel: &Panel) -> Vec<Line> {
     if let Some(b) = standing(company, plot) {
         let def = b.kind.def();
         if let Some(fitting) = panel.fitting.filter(|f| f.building == b.id) {
-            title(&mut out, "Оформление");
+            title(&mut out, tr!("Оформление"));
             note(&mut out, place);
             wardrobe(&mut out, fitting, game.looks.0[b.kind.index()]);
             return out;
         }
-        title(&mut out, def.name);
+        title(&mut out, def.name.to_string());
         note(&mut out, place);
         if let Some(property) = def.property {
             let rentable = rules::property_space(property, b.floors).saturating_sub(b.sold);
             text(
                 &mut out,
-                format!(
-                    "Этажей {} · сдано {} из {} · доход {}/мес",
-                    b.floors,
-                    b.occupied.floor() as i64,
+                tr!(
+                    "Этажей {floors} · сдано {occupied} из {rentable} · доход {income}/мес",
+                    floors = b.floors,
+                    occupied = b.occupied.floor() as i64,
                     rentable,
-                    money(b.estate.income * 30.0)
+                    income = money(b.estate.income * 30.0)
                 ),
             );
         } else {
             let units = b.units.iter().flatten().count();
             note(
                 &mut out,
-                format!(
-                    "Отделов: {units} / 9 · содержание {}/день",
-                    money(def.upkeep)
+                tr!(
+                    "Отделов: {units} / 9 · содержание {upkeep}/день",
+                    units,
+                    upkeep = money(def.upkeep)
                 ),
             );
         }
@@ -349,14 +382,15 @@ pub fn contents(cx: &Context, panel: &Panel) -> Vec<Line> {
             b.kind,
             Building::Mine | Building::OilWell | Building::Forestry
         ) {
-            let max = if b.reserve_max > 0.0 {
-                format!(" / {}", b.reserve_max as i64)
-            } else {
-                String::new()
-            };
+            let left = b.reserve.floor() as i64;
             note(
                 &mut out,
-                format!("Запас: {}{max}", b.reserve.floor() as i64),
+                if b.reserve_max > 0.0 {
+                    let max = b.reserve_max as i64;
+                    tr!("Запас: {reserve} / {max}", reserve = left, max)
+                } else {
+                    tr!("Запас: {reserve}", reserve = left)
+                },
             );
         }
         if b.kind == Building::Farm {
@@ -367,31 +401,31 @@ pub fn contents(cx: &Context, panel: &Panel) -> Vec<Line> {
         }
         out.push(Line::Button(
             if def.property.is_some() {
-                "Управлять: аренда и продажа".into()
+                tr!("Управлять: аренда и продажа")
             } else {
-                "Управлять: отделы и товары".into()
+                tr!("Управлять: отделы и товары")
             },
             Action::Manage(b.id),
             Tone::Go,
         ));
         out.push(Line::Button(
-            "Войти внутрь".into(),
+            tr!("Войти внутрь"),
             Action::Enter(b.id),
             Tone::Plain,
         ));
         out.push(Line::Button(
-            "Сменить вид здания".into(),
+            tr!("Сменить вид здания"),
             Action::Pick(Picker {
                 act: Act::SetStyle(b.id),
                 kind: b.kind,
                 index: b.style,
-                label: "Применить этот вид (бесплатно)".into(),
+                label: tr!("Применить этот вид (бесплатно)"),
                 floors: b.floors,
             }),
             Tone::Plain,
         ));
         out.push(Line::Button(
-            "Оформление: облик и украшение".into(),
+            tr!("Оформление: облик и украшение"),
             Action::Fit(Fitting {
                 building: b.id,
                 kind: b.kind,
@@ -405,7 +439,11 @@ pub fn contents(cx: &Context, panel: &Panel) -> Vec<Line> {
             let plan = rules::materials_plan(country, company, property, site.city_id, 1);
             let cost = property.def().floor_cost + plan.cost;
             out.push(Line::Button(
-                format!("Достроить этаж — {}\n{}", money(cost), plan.note()),
+                tr!(
+                    "Достроить этаж — {cost}\n{note}",
+                    cost = money(cost),
+                    note = plan.note()
+                ),
                 Action::AddFloor(b.id),
                 Tone::Plain,
             ));
@@ -419,9 +457,9 @@ pub fn contents(cx: &Context, panel: &Panel) -> Vec<Line> {
         let sure = panel.confirm == Some(b.id);
         let refund = money(b.kind.invested(b.floors) * DEMOLISH_REFUND);
         let label = if sure {
-            "Точно снести? Нажмите ещё раз".into()
+            tr!("Точно снести? Нажмите ещё раз")
         } else {
-            format!("Снести (вернём {refund})")
+            tr!("Снести (вернём {refund})", refund)
         };
         out.push(Line::Button(label, Action::Demolish(b.id), Tone::Danger));
         return out;
@@ -433,19 +471,19 @@ pub fn contents(cx: &Context, panel: &Panel) -> Vec<Line> {
             let d = country.deposit(id);
             text(
                 out,
-                format!(
-                    "Недра: {} · богатство ×{:.1} · запас {}",
-                    d.resource.def().name,
-                    d.richness,
-                    game.reserve_left(country, id).floor() as i64
+                tr!(
+                    "Недра: {resource} · богатство ×{richness} · запас {reserve}",
+                    resource = d.resource.def().name,
+                    richness = num(d.richness, 1),
+                    reserve = game.reserve_left(country, id).floor() as i64
                 ),
             );
         } else if p.zone == Zone::Forest {
             text(
                 out,
-                format!(
-                    "Лес: можно поставить лесхоз (древесина восстанавливается {} ед./день)",
-                    FOREST_REGROW as i64
+                tr!(
+                    "Лес: можно поставить лесхоз (древесина восстанавливается {amount} ед./день)",
+                    amount = FOREST_REGROW as i64
                 ),
             );
         }
@@ -454,7 +492,10 @@ pub fn contents(cx: &Context, panel: &Panel) -> Vec<Line> {
                 .iter()
                 .map(|q| q.def().name.to_lowercase())
                 .collect();
-            text(out, format!("Карьер здесь даст: {}", names.join(", ")));
+            text(
+                out,
+                tr!("Карьер здесь даст: {products}", products = names.join(", ")),
+            );
         }
     };
 
@@ -466,16 +507,21 @@ pub fn contents(cx: &Context, panel: &Panel) -> Vec<Line> {
         .filter(|&(i, _)| i != game.player.index())
         .find(|(_, c)| standing(c, plot).is_some());
     if let Some((_, other)) = owner {
-        title(&mut out, &format!("Клетка компании {}", other.name));
+        title(
+            &mut out,
+            tr!("Клетка компании {company}", company = &other.name),
+        );
         note(&mut out, place);
         land_info(&mut out);
         return out;
     }
 
-    let name = p.decor.map_or("Свободная клетка", |d| d.def().name);
+    let name = p.decor.map_or(tr!("Свободная клетка"), |d| {
+        d.def().name.to_string()
+    });
     title(&mut out, name);
     note(&mut out, place);
-    let tab = |t: Tab, name: &str| {
+    let tab = |t: Tab, name: String| {
         let tone = if panel.tab == t {
             Tone::Chosen
         } else {
@@ -484,9 +530,9 @@ pub fn contents(cx: &Context, panel: &Panel) -> Vec<Line> {
         (name.to_owned(), Action::Tab(t), tone)
     };
     out.push(Line::Row(vec![
-        tab(Tab::Templates, "Шаблоны"),
-        tab(Tab::Build, "Здания"),
-        tab(Tab::Land, "Земля"),
+        tab(Tab::Templates, tr!("Шаблоны")),
+        tab(Tab::Build, tr!("Здания")),
+        tab(Tab::Land, tr!("Земля")),
     ]));
     if panel.tab == Tab::Land {
         land_info(&mut out);
@@ -494,20 +540,20 @@ pub fn contents(cx: &Context, panel: &Panel) -> Vec<Line> {
     }
     if let Some(d) = deposit {
         let name = country.deposit(d).resource.def().name.to_lowercase();
-        text(&mut out, format!("Здесь месторождение: {name}"));
+        text(&mut out, tr!("Здесь месторождение: {name}", name));
     }
     if p.decor.is_some() && p.price > p.land {
         text(
             &mut out,
-            format!(
-                "Цена: {} = земля {} + выкуп и снос застройки {}",
-                money(p.price),
-                money(p.land),
-                money(p.price - p.land)
+            tr!(
+                "Цена: {price} = земля {land} + выкуп и снос застройки {extra}",
+                price = money(p.price),
+                land = money(p.land),
+                extra = money(p.price - p.land)
             ),
         );
     } else {
-        text(&mut out, format!("Земля: {}", money(p.price)));
+        text(&mut out, tr!("Земля: {price}", price = money(p.price)));
     }
     // доступность зависит от здания, а не от набора отделов шаблона
     let allowed: Vec<bool> = Building::ALL
@@ -541,15 +587,16 @@ pub fn contents(cx: &Context, panel: &Panel) -> Vec<Line> {
         note(
             &mut out,
             match panel.sector {
-                Sector::Resources => "Выберите лес, месторождение или клетку за городом.",
+                Sector::Resources => tr!("Выберите лес, месторождение или клетку за городом."),
                 Sector::Finance if !can(Building::Bank) => {
-                    "Банк доступен со стадии «ООО» на вкладке «Здания»."
+                    tr!("Банк доступен со стадии «ООО» на вкладке «Здания».")
                 }
                 _ => {
-                    "В этой отрасли нет готовых предприятий. Выберите здание и настройте его сами."
+                    tr!(
+                        "В этой отрасли нет готовых предприятий. Выберите здание и настройте его сами."
+                    )
                 }
-            }
-            .into(),
+            },
         );
         if panel.tab == Tab::Templates
             && Building::ALL
@@ -557,13 +604,13 @@ pub fn contents(cx: &Context, panel: &Panel) -> Vec<Line> {
                 .any(|&k| can(k) && panel.sector.matches(k, None))
         {
             out.push(Line::Button(
-                "Показать здания".into(),
+                tr!("Показать здания"),
                 Action::Tab(Tab::Build),
                 Tone::Template,
             ));
         }
         out.push(Line::Button(
-            "Все отрасли".into(),
+            tr!("Все отрасли"),
             Action::Filter(Sector::All),
             Tone::Plain,
         ));
@@ -572,15 +619,16 @@ pub fn contents(cx: &Context, panel: &Panel) -> Vec<Line> {
     let pages = choices.len().div_ceil(PAGE);
     let page = panel.page.min(pages - 1);
     let kind_label = if panel.tab == Tab::Templates {
-        "С отделами и связями"
+        tr!("С отделами и связями")
     } else {
-        "Пустые здания"
+        tr!("Пустые здания")
     };
     note(
         &mut out,
-        format!(
-            "{kind_label}  ·  цена с землёй  ·  найдено {}",
-            choices.len()
+        tr!(
+            "{list}  ·  цена с землёй  ·  найдено {count}",
+            list = kind_label,
+            count = choices.len()
         ),
     );
     for &(kind, template) in choices.iter().skip(page * PAGE).take(PAGE) {
@@ -590,7 +638,7 @@ pub fn contents(cx: &Context, panel: &Panel) -> Vec<Line> {
                 act: Act::Template(t.key),
                 kind,
                 index: 0,
-                label: format!("Построить: {label}"),
+                label: tr!("Построить: {building}", building = &label),
                 floors: 1,
             };
             out.push(Line::Button(
@@ -604,25 +652,25 @@ pub fn contents(cx: &Context, panel: &Panel) -> Vec<Line> {
         let label = match def.property {
             Some(property) => {
                 let plan = rules::materials_plan(country, company, property, site.city_id, 1);
-                format!(
-                    "{} — {} (аренда ~{}/мес)\n{}",
-                    def.name,
-                    money(def.cost + plan.cost + p.price),
-                    money(rules::market_rent(property, &site)),
-                    plan.note()
+                tr!(
+                    "{building} — {price} (аренда ~{rent}/мес)\n{note}",
+                    building = def.name,
+                    price = money(def.cost + plan.cost + p.price),
+                    rent = money(rules::market_rent(property, &site)),
+                    note = plan.note()
                 )
             }
-            None => format!(
-                "Пустое здание: {} — {}",
-                def.name,
-                money(def.cost + p.price)
+            None => tr!(
+                "Пустое здание: {building} — {price}",
+                building = def.name,
+                price = money(def.cost + p.price)
             ),
         };
         let pick = Picker {
             act: Act::Build,
             kind,
             index: 0,
-            label: format!("Построить: {label}"),
+            label: tr!("Построить: {building}", building = &label),
             floors: 1,
         };
         out.push(Line::Button(label, Action::Pick(pick), Tone::Plain));
@@ -630,12 +678,12 @@ pub fn contents(cx: &Context, panel: &Panel) -> Vec<Line> {
     if pages > 1 {
         out.push(Line::Row(vec![
             (
-                "‹  Назад".into(),
+                tr!("‹  Назад"),
                 Action::Page((page + pages - 1) % pages),
                 Tone::Plain,
             ),
             (
-                format!("{} / {pages}  ·  Дальше  ›", page + 1),
+                tr!("{page} / {pages}  ·  Дальше  ›", page = page + 1, pages),
                 Action::Page((page + 1) % pages),
                 Tone::Plain,
             ),
@@ -646,34 +694,34 @@ pub fn contents(cx: &Context, panel: &Panel) -> Vec<Line> {
 
 /// Облики и украшения списком: нажатие примеряет, отдельная кнопка надевает.
 fn wardrobe(out: &mut Vec<Line>, fitting: Fitting, worn: Look) {
-    const PLAIN: &str = "Обычный облик";
-    const BARE: &str = "Без украшения";
+    const PLAIN: Key = Key("Обычный облик");
+    const BARE: Key = Key("Без украшения");
     let (kind, look) = (fitting.kind.def().name, fitting.look);
     let names = |look: Look| {
         let skin = look.skin.map_or(PLAIN, Skin::name);
         format!("{skin} · {}", look.decor.map_or(BARE, |d| d.def().name))
     };
-    out.push(Line::Text(format!("Надето: {}", names(worn))));
+    out.push(Line::Text(tr!("Надето: {look}", look = names(worn))));
     if look == worn {
-        out.push(Line::Note(
-            "Нажмите на облик или украшение — оно сразу появится на здании.".into(),
-        ));
+        out.push(Line::Note(tr!(
+            "Нажмите на облик или украшение — оно сразу появится на здании."
+        )));
     } else {
-        out.push(Line::Text(format!("Примеряете: {}", names(look))));
+        out.push(Line::Text(tr!("Примеряете: {look}", look = names(look))));
         out.push(Line::Button(
-            format!("Надеть на все здания «{kind}»"),
+            tr!("Надеть на все здания «{kind}»", kind),
             Action::Wear { everywhere: false },
             Tone::Go,
         ));
     }
     out.push(Line::Button(
-        "Сделать так на всех видах зданий".into(),
+        tr!("Сделать так на всех видах зданий"),
         Action::Wear { everywhere: true },
         Tone::Plain,
     ));
-    out.push(Line::Button("Назад".into(), Action::Cancel, Tone::Plain));
+    out.push(Line::Button(tr!("Назад"), Action::Cancel, Tone::Plain));
 
-    let mut option = |name: &str, desc: Option<&str>, on: bool, look: Look| {
+    let mut option = |name: String, desc: Option<String>, on: bool, look: Look| {
         let label = if on {
             format!("• {name}")
         } else {
@@ -682,13 +730,13 @@ fn wardrobe(out: &mut Vec<Line>, fitting: Fitting, worn: Look) {
         let fit = Action::Fit(Fitting { look, ..fitting });
         out.push(Line::Button(label, fit, Tone::chosen(on)));
         if let Some(desc) = desc.filter(|_| on) {
-            out.push(Line::Note(desc.into()));
+            out.push(Line::Note(desc));
         }
     };
     let mut skins = Skin::all_for(fitting.kind).peekable();
     if skins.peek().is_some() {
         option(
-            PLAIN,
+            PLAIN.to_string(),
             None,
             look.skin.is_none(),
             Look { skin: None, ..look },
@@ -698,11 +746,16 @@ fn wardrobe(out: &mut Vec<Line>, fitting: Fitting, worn: Look) {
                 skin: Some(skin),
                 ..look
             };
-            option(skin.name(), Some(skin.desc()), look.skin == next.skin, next);
+            option(
+                skin.name().to_string(),
+                Some(skin.desc().to_string()),
+                look.skin == next.skin,
+                next,
+            );
         }
     }
     option(
-        BARE,
+        BARE.to_string(),
         None,
         look.decor.is_none(),
         Look {
@@ -716,7 +769,12 @@ fn wardrobe(out: &mut Vec<Line>, fitting: Fitting, worn: Look) {
             decor: Some(decor),
             ..look
         };
-        option(def.name, Some(def.desc), look.decor == next.decor, next);
+        option(
+            def.name.to_string(),
+            Some(def.desc.to_string()),
+            look.decor == next.decor,
+            next,
+        );
     }
 }
 
@@ -735,25 +793,40 @@ pub fn delivery(
     let company = game.company();
     let sales = unit.kind == UnitKind::Sales;
     let title = if sales {
-        "Перевозка со склада"
+        tr!("Перевозка со склада")
     } else {
-        "Доставка из других городов"
+        tr!("Доставка из других городов")
     };
-    let goods = unit.product.map_or("товар не выбран", |p| p.def().name);
-    out.push(Line::Heading(format!("{title}: {goods}")));
+    let goods = unit.product.map_or(tr!("товар не выбран"), |p| {
+        p.def().name.to_string()
+    });
+    out.push(Line::Heading(crate::windows::pair(title, goods)));
     let fleets = game.world.open_fleets(country);
     let used = rules::haulier_for(country, company, &fleets.hauliers, unit.carrier, city);
     let describe = |h: &Haulier| {
         let (name, kind) = (game.haulier_name(country, h.id), h.kind.def().name);
-        format!("{name} — {kind} · скорость {}", h.speed)
+        tr!(
+            "{name} — {kind} · скорость {speed}",
+            name,
+            kind,
+            speed = h.speed
+        )
     };
     let price = match used.fare {
-        Fare::Own => "бесплатно".into(),
-        Fare::Share(share) => format!("цена ×{share:.2}"),
-        Fare::Tariff { per_km, per_kg } => format!("${per_km:.3}/км + ${per_kg:.3}/кг"),
+        Fare::Own => tr!("бесплатно"),
+        Fare::Share(share) => tr!("цена ×{share}", share = num(share, 2)),
+        Fare::Tariff { per_km, per_kg } => tr!(
+            "{per_km}/км + {per_kg}/кг",
+            per_km = di_lang::price(per_km, 3),
+            per_kg = di_lang::price(per_kg, 3)
+        ),
     };
     out.push(Line::Button(
-        format!("Перевозчик: {} · {price}  (сменить)", describe(&used)),
+        tr!(
+            "Перевозчик: {haulier} · {price}  (сменить)",
+            haulier = describe(&used),
+            price
+        ),
         Action::Carriers(at),
         if open { Tone::Chosen } else { Tone::Plain },
     ));
@@ -767,11 +840,13 @@ pub fn delivery(
         let options = local.chain(own).map(|h| (h, 0.0));
         for (h, free) in options.chain(hired.map(|(h, free)| (*h, *free))) {
             let price = match h.fare {
-                Fare::Own => "бесплатно (бензин и машины — ваши)".into(),
-                Fare::Share(share) => format!("цена ×{share:.2}"),
-                Fare::Tariff { per_km, per_kg } => format!(
-                    "${per_km:.3}/км на машину + ${per_kg:.3}/кг · сегодня ещё до {} шт.",
-                    free.max(0.0).floor()
+                Fare::Own => tr!("бесплатно (бензин и машины — ваши)"),
+                Fare::Share(share) => tr!("цена ×{share}", share = num(share, 2)),
+                Fare::Tariff { per_km, per_kg } => tr!(
+                    "{per_km}/км на машину + {per_kg}/кг · сегодня ещё до {free} шт.",
+                    per_km = di_lang::price(per_km, 3),
+                    per_kg = di_lang::price(per_kg, 3),
+                    free = free.max(0.0).floor()
                 ),
             };
             let chosen = h.id == used.id;
@@ -785,9 +860,9 @@ pub fn delivery(
                 if chosen { Tone::Chosen } else { Tone::Plain },
             ));
         }
-        out.push(Line::Note(
-            "Свой автопарк — здание «Транспортная компания» в этом городе.".into(),
-        ));
+        out.push(Line::Note(tr!(
+            "Свой автопарк — здание «Транспортная компания» в этом городе."
+        )));
     }
     if sales {
         let mul = rules::warehouse_mul(unit.qualification);
@@ -795,10 +870,11 @@ pub fn delivery(
         let kind = unit.kind;
         let cap =
             kind.effective_capacity(unit.level, unit.product, unit.staffing(), stats, studied);
-        out.push(Line::Note(format!(
-            "Склад: до {} шт. (+{:.0}% от квалификации) · грузы со склада едут быстрее ×{mul:.2}",
-            (cap * STOCK_DAYS * mul).floor(),
-            (mul - 1.0) * 100.0
+        out.push(Line::Note(tr!(
+            "Склад: до {amount} шт. (+{bonus}% от квалификации) · грузы со склада едут быстрее ×{speed}",
+            amount = (cap * STOCK_DAYS * mul).floor(),
+            bonus = num((mul - 1.0) * 100.0, 0),
+            speed = num(mul, 2)
         )));
     }
     let mut incoming: Vec<_> = company.shipments.iter().filter(|s| s.to == at).collect();
@@ -807,81 +883,89 @@ pub fn delivery(
     }
     // свой рейс — первым, чтобы отказ всегда был на виду
     incoming.sort_by_key(|s| (!s.driving, s.arrives));
-    out.push(Line::Text(format!("Грузы в пути ({})", incoming.len())));
+    out.push(Line::Text(tr!(
+        "Грузы в пути ({count})",
+        count = incoming.len()
+    )));
     for s in incoming.iter().take(SHIPMENTS) {
         let when = match s.arrives.saturating_sub(company.day) {
-            _ if s.driving => "везёте сами".into(),
-            0 => "прибывает".into(),
-            left => format!("через {left} дн."),
+            _ if s.driving => tr!("везёте сами"),
+            0 => tr!("прибывает"),
+            left => tr!("через {left} дн.", left),
         };
-        out.push(Line::Note(format!(
-            "{} ×{} · из {} · {} {} · {} · {when}",
-            s.product.def().name,
-            s.lot.amount.floor(),
-            country.city(s.from_city).name,
-            s.kind.def().name,
-            game.haulier_name(country, s.haulier),
-            money(s.cost),
+        out.push(Line::Note(tr!(
+            "{product} ×{amount} · из {city} · {vehicle} {haulier} · {cost} · {when}",
+            product = s.product.def().name,
+            amount = s.lot.amount.floor(),
+            city = &country.city(s.from_city).name,
+            vehicle = s.kind.def().name,
+            haulier = game.haulier_name(country, s.haulier),
+            cost = money(s.cost),
+            when
         )));
         out.push(if s.driving {
             Line::Button(
-                "Отказаться: пусть везёт перевозчик".into(),
+                tr!("Отказаться: пусть везёт перевозчик"),
                 Action::StopDrive,
                 Tone::Danger,
             )
         } else {
             Line::Button(
-                format!("Повезти самому (премия ≈ {})", money(s.drive_pay())),
+                tr!(
+                    "Повезти самому (премия ≈ {pay})",
+                    pay = money(s.drive_pay())
+                ),
                 Action::Drive(s.id),
                 Tone::Go,
             )
         });
     }
     if incoming.len() > SHIPMENTS {
-        out.push(Line::Note(format!(
-            "… и ещё {}",
-            incoming.len() - SHIPMENTS
+        out.push(Line::Note(tr!(
+            "… и ещё {count}",
+            count = incoming.len() - SHIPMENTS
         )));
     }
 }
 
 /// Автопарк (`BuildingPanel.lua`): машины, бензин, приём заказов и тарифы.
 pub fn fleet(out: &mut Vec<Line>, company: &Company, at: UnitRef, unit: &Unit) {
-    out.push(Line::Heading("Автопарк".into()));
+    out.push(Line::Heading(tr!("Автопарк")));
     let carrier = unit.product.and_then(|p| Carrier::from_key(p.key()));
     if let (Some(product), Some(carrier)) = (unit.product, carrier) {
         let cars = unit.stock.amount(product).floor();
-        out.push(Line::Text(format!(
-            "Машин: {cars} · за день увезут {} шт. (сегодня занято {}) · бензин: {}",
-            cars * carrier.def().cap,
-            unit.used.floor(),
-            unit.stock.amount(Product::Fuel).floor()
+        out.push(Line::Text(tr!(
+            "Машин: {cars} · за день увезут {capacity} шт. (сегодня занято {used}) · бензин: {fuel}",
+            cars,
+            capacity = cars * carrier.def().cap,
+            used = unit.used.floor(),
+            fuel = unit.stock.amount(Product::Fuel).floor()
         )));
     }
     out.push(Line::Note(
-        "Ваши закупка и сбыт этого города возят этим автопарком без платы. Тариф платят другие компании.".into(),
+        tr!("Ваши закупка и сбыт этого города возят этим автопарком без платы. Тариф платят другие компании."),
     ));
     let rental = unit.rental;
     let (label, tone) = if rental.open {
-        ("Заказы других компаний: принимаем", Tone::Chosen)
+        (tr!("Заказы других компаний: принимаем"), Tone::Chosen)
     } else {
-        ("Заказы других компаний: не принимаем", Tone::Plain)
+        (tr!("Заказы других компаний: не принимаем"), Tone::Plain)
     };
     out.push(Line::Button(
-        label.into(),
+        label,
         Action::OpenFleet(at, !rental.open),
         tone,
     ));
     for (part, title, value, max) in [
         (
             TariffPart::Km,
-            "$ за км на машину",
+            tr!("$ за км на машину"),
             rental.per_km,
             FREIGHT_KM.max,
         ),
         (
             TariffPart::Kg,
-            "$ за кг груза",
+            tr!("$ за кг груза"),
             rental.per_kg,
             FREIGHT_KG.max,
         ),
@@ -893,24 +977,20 @@ pub fn fleet(out: &mut Vec<Line>, company: &Company, at: UnitRef, unit: &Unit) {
         ));
     }
     let kg = 200.0 * Product::Wheat.def().kg;
-    out.push(Line::Note(format!(
-        "Пример: 200 шт. пшеницы ({kg} кг) на 300 км одной машиной — {}. Комиссия {:.0}%, бензин на рейсы — из запаса автопарка.",
-        money(300.0 * rental.per_km + kg * rental.per_kg),
-        FREIGHT_FEE * 100.0
-    )));
+    out.push(Line::Note(tr!("Пример: 200 шт. пшеницы ({kg} кг) на 300 км одной машиной — {price}. Комиссия {fee}%, бензин на рейсы — из запаса автопарка.", kg, price = money(300.0 * rental.per_km + kg * rental.per_kg), fee = num(FREIGHT_FEE * 100.0, 0))));
     let income = &company.freight;
     if income.trips > 0 {
-        out.push(Line::Text(format!(
-            "Заработано на перевозках: {} · {} рейсов · {} кг",
-            money(income.earned),
-            income.trips,
-            income.kg.floor()
+        out.push(Line::Text(tr!(
+            "Заработано на перевозках: {earned} · {trips} рейсов · {kg} кг",
+            earned = money(income.earned),
+            trips = income.trips,
+            kg = income.kg.floor()
         )));
     }
 }
 
 /// Игрок закончил вводить тариф: пределы проверяет экономика.
-pub fn tariff(typed: &Typed) -> Option<Result<Command, String>> {
+pub fn tariff(typed: &Typed) -> Option<Result<Command, Phrase>> {
     let Field::Tariff(at, part) = typed.field else {
         return None;
     };
@@ -1167,9 +1247,7 @@ fn spawn_ui(mut commands: Commands, assets: Res<AssetServer>) {
     ));
     commands.spawn((
         Hint,
-        Text::new(
-            "ЛКМ — клетка   ·   2×ЛКМ — телепорт   ·   WASD — двигать   ·   колесо — масштаб   ·   L — слой   ·   M — к персонажу",
-        ),
+        said(Key("ЛКМ — клетка   ·   2×ЛКМ — телепорт   ·   WASD — двигать   ·   колесо — масштаб   ·   L — слой   ·   M — к персонажу")),
         TextFont::from_font_size(13.0).with_font(font.clone()),
         TextColor(LIGHT),
         TextLayout::justify(Justify::Center),
@@ -1265,6 +1343,9 @@ type Roots<'w, 's> = (
     Single<'w, 's, (Entity, &'static mut Visibility), (With<FilterRoot>, Without<PanelRoot>)>,
 );
 
+/// Нарисованный отбор: отрасли с числом зданий, выбранная и язык.
+type Filtered = (Vec<(Sector, usize)>, Sector, Lang);
+
 /// Перерисовать панель, только если её содержимое изменилось.
 #[allow(clippy::too_many_arguments)]
 fn refresh(
@@ -1278,7 +1359,7 @@ fn refresh(
     font: Option<Res<UiFont>>,
     mut live: Live<Action>,
     mut shown: Local<Shown<Action>>,
-    mut filtered: Local<(Vec<(Sector, usize)>, Sector)>,
+    mut filtered: Local<Filtered>,
 ) {
     let Some(font) = font else { return };
     let font = &font.0;
@@ -1312,8 +1393,8 @@ fn refresh(
             };
             let mut lines = contents(&cx, &panel);
             match &panel.status {
-                Some(Ok(text)) => lines.push(Line::Note(text.clone())),
-                Some(Err(text)) => lines.push(Line::Text(format!("Не вышло: {text}"))),
+                Some(Ok(text)) => lines.push(Line::Note(text.clone().to_string())),
+                Some(Err(text)) => lines.push(Line::Text(tr!("Не вышло: {reason}", reason = text))),
                 None => {}
             }
             lines
@@ -1342,19 +1423,19 @@ fn refresh(
     let counts = counts.unwrap_or_default();
     let lines = lines.into_iter().filter_map(Line::view).collect();
     lines::draw(&mut commands, root, font, lines, &mut shown, &mut live);
-    let key = (counts, panel.sector);
+    let key = (counts, panel.sector, di_lang::current());
     if *filtered == key {
         return;
     }
     let counts = &key.0;
     commands.entity(filter_root).despawn_children();
     commands.entity(filter_root).with_children(|p| {
-        p.spawn((text(font, "ОТРАСЛЬ", 11., LIGHT), Node::default()));
+        p.spawn((text(font, tr!("ОТРАСЛЬ"), 11., LIGHT), Node::default()));
         for &(sector, count) in counts {
             let name = Sector::LIST
                 .iter()
                 .find(|(s, _)| *s == sector)
-                .map_or("", |(_, n)| n);
+                .map_or(Key(""), |(_, n)| *n);
             let color = if sector == panel.sector {
                 GOLD
             } else if count == 0 {
@@ -1365,7 +1446,7 @@ fn refresh(
             button(
                 p,
                 font,
-                &format!("{name}   {count}"),
+                format!("{name}   {count}"),
                 color,
                 Press(Action::Filter(sector)),
             );
@@ -1386,7 +1467,7 @@ fn show_bars(
         (&mut Text, &mut Visibility),
         (With<Legend>, Without<LayerBar>, Without<Hint>),
     >,
-    mut drawn: Local<Option<Layer>>,
+    mut drawn: Local<Option<(Layer, di_lang::Lang)>>,
 ) {
     let wanted = if map.active {
         Visibility::Inherited
@@ -1398,19 +1479,18 @@ fn show_bars(
     }
     let (text, visibility) = &mut *legend;
     let legend_text = map.layer.legend();
-    if text.0 != legend_text {
-        text.0 = legend_text.into();
-    }
-    visibility.set_if_neq(if map.active && !legend_text.is_empty() {
+    text.set_if_neq(Text(legend_text.to_string()));
+    visibility.set_if_neq(if map.active && !legend_text.ru().is_empty() {
         Visibility::Inherited
     } else {
         Visibility::Hidden
     });
     let Some(font) = font else { return };
-    if *drawn == Some(map.layer) {
+    let now = Some((map.layer, di_lang::current()));
+    if *drawn == now {
         return;
     }
-    *drawn = Some(map.layer);
+    *drawn = now;
     commands.entity(*bar).despawn_children();
     commands.entity(*bar).with_children(|p| {
         for layer in Layer::ALL {

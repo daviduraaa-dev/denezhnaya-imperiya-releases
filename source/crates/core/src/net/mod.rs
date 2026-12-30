@@ -2,7 +2,7 @@
 //! партию глазами своего игрока, по сети идут только изменения ([`parts`]).
 //!
 //! Связь — TCP: четыре байта длины и сообщение postcard. Первым идёт [`Hello`], в ответ —
-//! `Result<CompanyId, String>`: эти два сообщения не меняются, чтобы разные версии игры понимали
+//! `Result<CompanyId, Phrase>`: эти два сообщения не меняются, чтобы разные версии игры понимали
 //! отказ. Игры в локальной сети ищутся по UDP ([`discovery`]). Шифрования нет.
 //!
 //! Потоки сети ждут сокеты и сжимают снимки; ни кадр, ни расчёт дня их не ждут.
@@ -18,6 +18,7 @@ pub use client::{Client, Status};
 pub use discovery::{Found, discover};
 pub use host::Host;
 
+use di_lang::{Key, Phrase, phrase};
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, ErrorKind, Read, Write};
 use std::sync::LazyLock;
@@ -75,11 +76,11 @@ enum ToClient {
     /// Где сейчас другие игроки.
     Places(Vec<(CompanyId, Place)>),
     Pulse,
-    Closed(String),
+    Closed(Phrase),
     /// Новые строки чата; вошедшему — недавняя история.
     Chat(Vec<ChatLine>),
     /// Сообщение не принято: причина.
-    ChatRefused(String),
+    ChatRefused(Phrase),
 }
 
 /// Чем занят персонаж другого игрока.
@@ -125,6 +126,9 @@ static FINGERPRINT: LazyLock<u32> = LazyLock::new(|| {
     crc32fast::hash(format!("{data:?}").as_bytes())
 });
 
+/// Отказ гостю с другой сборкой игры. Уходит готовым русским текстом: ту сборку мы не знаем.
+const OUTDATED: Key = Key("У хозяина другая версия игры. Обновите игру у всех игроков");
+
 /// Управляющие и невидимые знаки, в том числе меняющие направление письма.
 fn hidden(c: char) -> bool {
     c.is_control()
@@ -133,12 +137,12 @@ fn hidden(c: char) -> bool {
 }
 
 /// Имя игрока: 1–20 видимых знаков.
-pub fn check_nickname(name: &str) -> Result<String, String> {
+pub fn check_nickname(name: &str) -> Result<String, Phrase> {
     let name = name.trim();
     match name.chars().count() {
-        0 => Err("Введите имя игрока".into()),
+        0 => Err(phrase!("Введите имя игрока")),
         1..=20 if !name.chars().any(hidden) => Ok(name.into()),
-        _ => Err("Имя — до 20 знаков без служебных символов".into()),
+        _ => Err(phrase!("Имя — до 20 знаков без служебных символов")),
     }
 }
 
@@ -173,8 +177,8 @@ fn clean_code(code: &str) -> String {
     code.flat_map(char::to_uppercase).take(CODE + 1).collect()
 }
 
-fn invalid(message: &str) -> io::Error {
-    io::Error::new(ErrorKind::InvalidData, message)
+fn invalid(message: Key) -> io::Error {
+    io::Error::new(ErrorKind::InvalidData, Phrase::from(message))
 }
 
 /// Записать сообщение; возвращает, сколько байт ушло.
@@ -192,7 +196,7 @@ fn read_frame<T: DeserializeOwned>(input: &mut impl Read, max: usize) -> io::Res
     input.read_exact(&mut len)?;
     let len = u32::from_le_bytes(len) as usize;
     if len > max {
-        return Err(invalid("Слишком большое сообщение"));
+        return Err(invalid(Key("Слишком большое сообщение")));
     }
     let mut body = Vec::new();
     input.take(len as u64).read_to_end(&mut body)?;
@@ -201,7 +205,7 @@ fn read_frame<T: DeserializeOwned>(input: &mut impl Read, max: usize) -> io::Res
     }
     match postcard::take_from_bytes(&body) {
         Ok((message, [])) => Ok((message, len + 4)),
-        _ => Err(invalid("Неверное сообщение")),
+        _ => Err(invalid(Key("Неверное сообщение"))),
     }
 }
 

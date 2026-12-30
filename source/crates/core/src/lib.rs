@@ -8,6 +8,8 @@
 //! карта и правила — с Roblox Studio тестом `tests/country`, 360 дней экономики — с исходными
 //! `server/*.lua` тестом `tests/economy`.
 
+pub use di_lang::{Key, Phrase, phrase, tr};
+
 #[macro_use]
 mod keyed;
 

@@ -3,6 +3,7 @@
 use super::{Duration, Game, Reply};
 use crate::finance::{Bank, OptionKind, Side, Stock};
 use crate::{BuildingId, CompanyId, Country, UnitRef};
+use di_lang::phrase;
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq)]
 pub enum Finance {
@@ -55,7 +56,7 @@ impl Game {
             Dividend(share) => w.set_dividend(id, share),
             Offer(issuer, amount, share) => w.offer_investment(id, issuer, amount, share),
             Respond(_, true) if now < self.cooldowns.entered + Duration::from_secs(5) => {
-                Err("Подтвердить можно через 5 секунд после входа".into())
+                Err(phrase!("Подтвердить можно через 5 секунд после входа"))
             }
             Respond(n, accept) => w.respond_investment(id, n, accept),
             CancelOffer(n) => w.cancel_investment(id, n),

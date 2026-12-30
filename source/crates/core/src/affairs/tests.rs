@@ -56,13 +56,16 @@ fn every_sector_has_six_events_with_real_choices() {
         for event in events {
             let name = event.name;
             assert!((2..=4).contains(&event.choices.len()), "{name}");
-            assert!(!event.story.is_empty());
+            assert!(!event.story.ru().is_empty());
             assert!(event.choices.iter().any(|c| c.cost == 0.0), "{name}");
             for c in event.choices {
-                assert!(!c.label.is_empty() && c.cost >= 0.0, "{name}");
+                assert!(!c.label.ru().is_empty() && c.cost >= 0.0, "{name}");
                 assert!((1..=100).contains(&c.chance), "{name}");
                 for o in [c.outcome(true), c.outcome(false)] {
-                    assert!(!o.text.is_empty() && o.reputation.abs() <= 25.0, "{name}");
+                    assert!(
+                        !o.text.ru().is_empty() && o.reputation.abs() <= 25.0,
+                        "{name}"
+                    );
                 }
                 // при удаче не хуже, чем при неудаче
                 let value = |o: &Outcome| o.reputation + o.money;
@@ -222,7 +225,7 @@ fn every_choice_applies_and_both_outcomes_happen() {
                 let c = g.company();
                 let last = *c.affairs.log.last().unwrap();
                 let outcome = choice.outcome(last.lucky);
-                assert_eq!(reply.unwrap(), outcome.text);
+                assert_eq!(reply.unwrap(), outcome.text.ru());
                 assert!(c.affairs.open.is_empty() && last.by == By::Player && last.id == id);
                 assert_eq!(c.affairs.reputation, 60.0 + outcome.reputation);
                 let money = (outcome.money - choice.cost) * 10_000.0;
@@ -470,7 +473,7 @@ fn managers_solve_small_events_well_and_leave_the_big_ones() {
             let last = c.affairs.log.last().unwrap();
             assert_eq!((last.id, last.by, last.lucky), (id, By::Managers, true));
             assert!((c.cash - (cash - pay + last.money)).abs() < 1e-6);
-            assert!(c.notices.last().unwrap().contains(name));
+            assert!(c.notices.last().unwrap().ru().contains(name.ru()));
             if cash > pay {
                 let o = last.outcome();
                 assert!(
@@ -500,13 +503,11 @@ fn managers_solve_small_events_well_and_leave_the_big_ones() {
     assert_eq!(g.company().affairs.open.len(), 1);
 }
 
-/// Партии без менеджеров пишутся прежней версией, с ними — новой, и обе открываются. Версия 6, где
-/// менеджеры решали только мелкие ивенты, тоже.
+/// Менеджеры сохраняются. Версия 6, где они решали только мелкие ивенты, открывается и остаётся рядом.
 #[test]
 fn managers_are_saved_and_old_saves_stay_readable() {
     let dir = std::env::temp_dir().join(format!("di-managers-{}", std::process::id()));
     let store = Store::new(&dir);
-    let version = || std::fs::read(store.path(Slot::FIRST)).unwrap()[4];
     let mut g = game(&["bakery"], CompanyStage::Public);
     let event = EventId {
         sector: Sector::Food,
@@ -521,7 +522,6 @@ fn managers_are_saved_and_old_saves_stay_readable() {
         assert!(store.load(Slot::FIRST, &MAP).unwrap().unwrap().game == *g);
     };
     check(&g);
-    assert_eq!(version(), 4);
     // так же записывались прежние «сам» и «срок вышел»
     let old = postcard::to_allocvec(&(false, true)).unwrap();
     assert_eq!(
@@ -531,6 +531,8 @@ fn managers_are_saved_and_old_saves_stay_readable() {
     // так писала версия 6: в конце — список «наняты ли»
     let path = store.path(Slot::FIRST);
     let mut data = std::fs::read(&path).unwrap().split_off(12);
+    let now = postcard::to_allocvec(&vec![&g.company().managers]).unwrap();
+    data.truncate(data.len() - now.len());
     data.extend(postcard::to_allocvec(&vec![true]).unwrap());
     let mut old = b"DIWS".to_vec();
     old.extend(6u32.to_le_bytes());
@@ -544,7 +546,6 @@ fn managers_are_saved_and_old_saves_stay_readable() {
     g.apply(&MAP, Command::Manager(Role::Affairs, true), Duration::ZERO)
         .unwrap();
     check(&g);
-    assert_eq!(version(), 7);
     assert!(path.with_added_extension("v6").exists());
     std::fs::remove_dir_all(dir).unwrap();
 }

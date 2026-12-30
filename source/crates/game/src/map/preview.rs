@@ -113,7 +113,7 @@ fn mockup(
             .cloned(),
         skin: look.skin,
         decor: look.decor,
-        label: game.company().name.clone(),
+        label: game.company().name.clone().to_string(),
     };
     let library = active.library.clone();
     wanted.at = at;

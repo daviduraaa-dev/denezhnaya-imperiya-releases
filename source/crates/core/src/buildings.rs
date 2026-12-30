@@ -1,10 +1,13 @@
 //! Здания, недвижимость и стадии компании.
+//!
+//! Перевод: все строки этого файла — ключи.
 
 use crate::products::{
     Category, Industry,
     Product::{self, *},
 };
 use crate::units::UnitKind::{self, *};
+use di_lang::Key;
 
 /// Природное условие постройки.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -19,7 +22,7 @@ pub enum SiteNeed {
 
 #[derive(Debug)]
 pub struct BuildingDef {
-    pub name: &'static str,
+    pub name: Key,
     /// Цена постройки, $.
     pub cost: f64,
     /// Содержание в день, $.
@@ -54,7 +57,7 @@ const fn building(
     units: &'static [UnitKind],
 ) -> BuildingDef {
     BuildingDef {
-        name,
+        name: Key(name),
         cost,
         upkeep,
         height,
@@ -163,7 +166,7 @@ impl Building {
 
 #[derive(Debug)]
 pub struct ZoneDef {
-    pub name: &'static str,
+    pub name: Key,
     /// Множитель цены земли.
     pub land: f64,
     /// Множитель потока покупателей.
@@ -185,7 +188,7 @@ const fn zone(
     color: [u8; 3],
 ) -> ZoneDef {
     ZoneDef {
-        name,
+        name: Key(name),
         land,
         traffic,
         fertility,
@@ -211,7 +214,7 @@ keyed_table! {
 #[derive(Debug)]
 pub struct PropertyDef {
     /// Как называются помещения («квартир», «офисов»…).
-    pub unit: &'static str,
+    pub unit: Key,
     /// Помещений на этаже.
     pub per_floor: u32,
     /// Работа по постройке одного этажа, $ (материалы отдельно).
@@ -225,7 +228,7 @@ pub struct PropertyDef {
     /// Спрос города: помещений на каждое предприятие.
     pub per_business: f64,
     /// Подпись цены, если это не аренда.
-    pub price_label: Option<&'static str>,
+    pub price_label: Option<Key>,
     /// Стройматериалы на каждый этаж.
     pub materials: &'static [(Product, f64)],
     /// Привлекательность района, по номеру [`Zone`]:
@@ -237,26 +240,26 @@ keyed_table! {
     /// Вид недвижимости.
     pub enum Property: PropertyDef {
         Housing = "housing" => PropertyDef {
-            unit: "квартир", per_floor: 12, floor_cost: 25_000.0, floor_height: 4.0, max_floors: 12,
+            unit: Key("квартир"), per_floor: 12, floor_cost: 25_000.0, floor_height: 4.0, max_floors: 12,
             rent: 900.0, pool: 0.0006, per_business: 0.0, price_label: None,
             materials: &[(Brick, 3000.0), (Concrete, 1500.0), (Glass, 400.0), (Tiles, 300.0)],
             zones: [0.95, 1.0, 0.55, 0.9, 1.0, 0.6, 0.75, 0.7],
         },
         Office = "office" => PropertyDef {
-            unit: "офисов", per_floor: 8, floor_cost: 43_000.0, floor_height: 5.0, max_floors: 15,
+            unit: Key("офисов"), per_floor: 8, floor_cost: 43_000.0, floor_height: 5.0, max_floors: 15,
             rent: 2500.0, pool: 0.00012, per_business: 3.0, price_label: None,
             materials: &[(Concrete, 3000.0), (Glass, 1200.0), (Brick, 1000.0)],
             zones: [1.2, 0.8, 0.75, 0.5, 0.7, 0.3, 0.3, 0.3],
         },
         Mall = "mall" => PropertyDef {
-            unit: "павильонов", per_floor: 10, floor_cost: 57_000.0, floor_height: 6.0, max_floors: 4,
+            unit: Key("павильонов"), per_floor: 10, floor_cost: 57_000.0, floor_height: 6.0, max_floors: 4,
             rent: 3500.0, pool: 0.00006, per_business: 0.0, price_label: None,
             materials: &[(Concrete, 4000.0), (Glass, 1500.0), (Brick, 1500.0)],
             zones: [1.2, 1.0, 0.5, 0.7, 0.9, 0.3, 0.3, 0.3],
         },
         Clinic = "clinic" => PropertyDef {
-            unit: "коек", per_floor: 8, floor_cost: 50_000.0, floor_height: 4.0, max_floors: 6,
-            rent: 1500.0, pool: 0.0004, per_business: 0.0, price_label: Some("Плата за лечение в месяц"),
+            unit: Key("коек"), per_floor: 8, floor_cost: 50_000.0, floor_height: 4.0, max_floors: 6,
+            rent: 1500.0, pool: 0.0004, per_business: 0.0, price_label: Some(Key("Плата за лечение в месяц")),
             materials: &[(Concrete, 2000.0), (Glass, 600.0), (Brick, 1000.0), (MedEquip, 40.0)],
             zones: [1.1, 1.1, 0.6, 0.9, 0.9, 0.5, 0.6, 0.6],
         },
@@ -273,18 +276,18 @@ impl Property {
 
 #[derive(Debug)]
 pub struct CompanyStageDef {
-    pub name: &'static str,
+    pub name: Key,
     /// Нужный капитал, $.
     pub need: f64,
-    pub perks: &'static str,
+    pub perks: Key,
 }
 
 keyed_table! {
     /// Стадия компании по капиталу: ИП → ООО (банк, дешевле кредиты) → АО (биржа). Сравнение `<` — старшинство.
     pub enum CompanyStage: CompanyStageDef {
-        Sole = "ip" => CompanyStageDef { name: "ИП", need: 0.0, perks: "" },
-        Limited = "ooo" => CompanyStageDef { name: "ООО", need: 2_000_000.0, perks: "можно открыть банк, кредиты на 1% дешевле" },
-        Public = "ao" => CompanyStageDef { name: "АО", need: 10_000_000.0, perks: "акции на бирже, кредиты на 2% дешевле" },
+        Sole = "ip" => CompanyStageDef { name: Key("ИП"), need: 0.0, perks: Key("") },
+        Limited = "ooo" => CompanyStageDef { name: Key("ООО"), need: 2_000_000.0, perks: Key("можно открыть банк, кредиты на 1% дешевле") },
+        Public = "ao" => CompanyStageDef { name: Key("АО"), need: 10_000_000.0, perks: Key("акции на бирже, кредиты на 2% дешевле") },
     }
 }
 

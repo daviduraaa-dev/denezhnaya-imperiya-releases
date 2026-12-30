@@ -16,6 +16,7 @@ use di_game::{
         pose::Player,
     },
 };
+use di_lang::tr;
 
 use crate::{
     city::{
@@ -106,7 +107,7 @@ enum Line {
     /// Код входа: крупно.
     Code(String),
     Text(String),
-    Button(&'static str, Color, Deed),
+    Button(String, Color, Deed),
     /// Игрок; у хозяина рядом кнопка его чата: отключён ли он сейчас.
     Player(String, Option<(CompanyId, bool)>),
 }
@@ -117,9 +118,9 @@ fn players(game: &Game, host: Option<&Host>) -> Vec<Line> {
     for seat in &game.seats {
         let away = game.world.companies[seat.player.index()].away;
         let status = if away {
-            "не в игре"
+            tr!("не в игре")
         } else {
-            "в игре"
+            tr!("в игре")
         };
         let muted = host.map(|h| (seat.player, h.is_muted(seat.player)));
         let name = format!("{} — {status}", seat.nickname);
@@ -129,15 +130,15 @@ fn players(game: &Game, host: Option<&Host>) -> Vec<Line> {
 }
 
 fn contents(session: &Session, game: &Game, address: &str) -> Vec<Line> {
-    let title = |s: &str| Line::Title(s.into());
-    let line = |s: &str| Line::Text(s.into());
+    let title = Line::Title;
+    let line = Line::Text;
     let mut lines = match (session.guest(), session.host()) {
         (Some(client), _) => {
-            let mut lines = vec![title("Партия по сети")];
+            let mut lines = vec![title(tr!("Партия по сети"))];
             lines.push(line(match client.status() {
-                Status::Lost => "Связь пропала, подключаемся снова…",
+                Status::Lost => tr!("Связь пропала, подключаемся снова…"),
                 _ => {
-                    "Вы в гостях. Партию хранит хозяин, он же задаёт скорость и паузу. Чат — Enter."
+                    tr!("Вы в гостях. Партию хранит хозяин, он же задаёт скорость и паузу. Чат — Enter.")
                 }
             }));
             lines.extend(players(game, None));
@@ -146,29 +147,31 @@ fn contents(session: &Session, game: &Game, address: &str) -> Vec<Line> {
         (_, Some(host)) => {
             let (a, b) = host.code().split_at(net::CODE / 2);
             let mut lines = vec![
-                title("Партия открыта для друзей"),
-                line("Код входа:"),
+                title(tr!("Партия открыта для друзей")),
+                line(tr!("Код входа:")),
                 Line::Code(format!("{a}-{b}")),
-                Line::Text(format!("Адрес: {address}:{}", host.port())),
+                Line::Text(tr!("Адрес: {address}:{port}", address, port = host.port())),
             ];
             lines.extend(players(game, Some(host)));
-            lines.push(line(
-                "Скорость и пауза действуют у всех, меняете их только вы. Чат — Enter.",
-            ));
-            lines.push(line("Пока друга нет, его компания ждёт и не работает."));
-            lines.push(Line::Button("Закрыть для друзей", CELL, Deed::Close));
+            lines.push(line(tr!(
+                "Скорость и пауза действуют у всех, меняете их только вы. Чат — Enter."
+            )));
+            lines.push(line(tr!(
+                "Пока друга нет, его компания ждёт и не работает."
+            )));
+            lines.push(Line::Button(tr!("Закрыть для друзей"), CELL, Deed::Close));
             lines
         }
         _ => vec![
-            title("Игра с друзьями"),
-            line("Сейчас партия закрыта: войти в неё нельзя."),
-            line(
-                "Друзья войдут по коду, у каждого будет своя компания. Скорость и паузу для всех задаёте вы.",
-            ),
-            Line::Button("Открыть для друзей", GOLD, Deed::Open),
+            title(tr!("Игра с друзьями")),
+            line(tr!("Сейчас партия закрыта: войти в неё нельзя.")),
+            line(tr!(
+                "Друзья войдут по коду, у каждого будет своя компания. Скорость и паузу для всех задаёте вы."
+            )),
+            Line::Button(tr!("Открыть для друзей"), GOLD, Deed::Open),
         ],
     };
-    lines.push(Line::Button("Скрыть", CELL, Deed::Hide));
+    lines.push(Line::Button(tr!("Скрыть"), CELL, Deed::Hide));
     lines
 }
 
@@ -239,9 +242,9 @@ fn draw(
                         p.spawn(row()).with_children(|p| {
                             p.spawn(text(font, s, 14., LIGHT));
                             let label = if muted {
-                                "Вернуть чат"
+                                tr!("Вернуть чат")
                             } else {
-                                "Отключить чат"
+                                tr!("Отключить чат")
                             };
                             p.spawn(Node::default()).with_children(|p| {
                                 button(p, font, label, CELL, Deed::Mute(player, !muted));

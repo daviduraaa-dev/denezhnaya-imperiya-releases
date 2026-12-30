@@ -1,7 +1,10 @@
 //! Товары, отрасли и породы леса.
+//!
+//! Перевод: все строки этого файла — ключи.
 
 use crate::buildings::Building::{self, *};
 use crate::research::Line;
+use di_lang::Key;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ProductKind {
@@ -22,7 +25,7 @@ pub struct Climate {
 
 #[derive(Debug)]
 pub struct ProductDef {
-    pub name: &'static str,
+    pub name: Key,
     pub kind: ProductKind,
     /// Базовая цена, $.
     pub base_price: f64,
@@ -46,7 +49,7 @@ pub struct ProductDef {
 
 const fn product(name: &'static str, kind: ProductKind, base_price: f64, kg: f64) -> ProductDef {
     ProductDef {
-        name,
+        name: Key(name),
         kind,
         base_price,
         recipe: &[],
@@ -197,23 +200,23 @@ keyed_table! {
 
 #[derive(Debug)]
 pub struct IndustryDef {
-    pub name: &'static str,
+    pub name: Key,
     pub products: &'static [Product],
 }
 
 keyed_table! {
     /// Отрасль: группа товаров для категорий магазинов и линий исследований.
     pub enum Industry: IndustryDef {
-        Agro = "agro" => IndustryDef { name: "Сельское хозяйство", products: &[Wheat, Cotton, Milk, Herbs, SugarBeet, Sunflower, Potato, Fruit, Coffee, Cattle, Eggs] },
-        Food = "food" => IndustryDef { name: "Пищевая промышленность", products: &[Flour, Bread, Sugar, SunOil, Pasta, Crisps, CoffeePack, Cheese, Butter, Meat, Sausage, Candy, Juice, Soda] },
-        Textile = "textile" => IndustryDef { name: "Лёгкая промышленность", products: &[Fabric, TShirt, Leather, Jeans, Shoes] },
-        Wood = "wood" => IndustryDef { name: "Лес и мебель", products: &[Timber, Planks, Furniture] },
-        Metal = "metal" => IndustryDef { name: "Металлургия", products: &[Iron, Coal, Gold, Steel, Tools, Ring] },
-        Materials = "materials" => IndustryDef { name: "Стройматериалы", products: &[Sand, Clay, Limestone, Brick, Tiles, Cement, Concrete, Glass] },
-        Electronics = "electronics" => IndustryDef { name: "Электроника", products: &[CopperOre, Copper, Silicon, Wafer, Chip, Phone, Computer, Battery, Tv, Laptop, Console, Appliance] },
-        Petro = "petro" => IndustryDef { name: "Нефтехимия", products: &[Crude, Plastic, Toys, Fuel, Rubber] },
-        Pharma = "pharma" => IndustryDef { name: "Фармацевтика", products: &[Chemicals, Drugs, MedEquip] },
-        Auto = "auto" => IndustryDef { name: "Автопром", products: &[Tires, Engine, Car, Van, Truck] },
+        Agro = "agro" => IndustryDef { name: Key("Сельское хозяйство"), products: &[Wheat, Cotton, Milk, Herbs, SugarBeet, Sunflower, Potato, Fruit, Coffee, Cattle, Eggs] },
+        Food = "food" => IndustryDef { name: Key("Пищевая промышленность"), products: &[Flour, Bread, Sugar, SunOil, Pasta, Crisps, CoffeePack, Cheese, Butter, Meat, Sausage, Candy, Juice, Soda] },
+        Textile = "textile" => IndustryDef { name: Key("Лёгкая промышленность"), products: &[Fabric, TShirt, Leather, Jeans, Shoes] },
+        Wood = "wood" => IndustryDef { name: Key("Лес и мебель"), products: &[Timber, Planks, Furniture] },
+        Metal = "metal" => IndustryDef { name: Key("Металлургия"), products: &[Iron, Coal, Gold, Steel, Tools, Ring] },
+        Materials = "materials" => IndustryDef { name: Key("Стройматериалы"), products: &[Sand, Clay, Limestone, Brick, Tiles, Cement, Concrete, Glass] },
+        Electronics = "electronics" => IndustryDef { name: Key("Электроника"), products: &[CopperOre, Copper, Silicon, Wafer, Chip, Phone, Computer, Battery, Tv, Laptop, Console, Appliance] },
+        Petro = "petro" => IndustryDef { name: Key("Нефтехимия"), products: &[Crude, Plastic, Toys, Fuel, Rubber] },
+        Pharma = "pharma" => IndustryDef { name: Key("Фармацевтика"), products: &[Chemicals, Drugs, MedEquip] },
+        Auto = "auto" => IndustryDef { name: Key("Автопром"), products: &[Tires, Engine, Car, Van, Truck] },
     }
 }
 
@@ -286,7 +289,7 @@ impl Product {
 
 #[derive(Debug)]
 pub struct WoodDef {
-    pub name: &'static str,
+    pub name: Key,
     /// Порода растёт там, где не теплее.
     pub max_temp: f64,
     /// Прибавка к качеству древесины.
@@ -298,9 +301,9 @@ pub struct WoodDef {
 keyed_table! {
     /// Порода леса по климату участка: прибавляет качество древесины, а с ним дорожают доски и мебель.
     pub enum Wood: WoodDef {
-        Pine = "pine" => WoodDef { name: "Сосна", max_temp: 7.0, bonus: 0.0, tree: "tree_pine" },
-        Birch = "birch" => WoodDef { name: "Берёза", max_temp: 13.0, bonus: 10.0, tree: "tree_tall" },
-        Oak = "oak" => WoodDef { name: "Дуб", max_temp: 20.0, bonus: 22.0, tree: "tree_round" },
-        Mahogany = "mahogany" => WoodDef { name: "Красное дерево", max_temp: f64::INFINITY, bonus: 38.0, tree: "tree_round" },
+        Pine = "pine" => WoodDef { name: Key("Сосна"), max_temp: 7.0, bonus: 0.0, tree: "tree_pine" },
+        Birch = "birch" => WoodDef { name: Key("Берёза"), max_temp: 13.0, bonus: 10.0, tree: "tree_tall" },
+        Oak = "oak" => WoodDef { name: Key("Дуб"), max_temp: 20.0, bonus: 22.0, tree: "tree_round" },
+        Mahogany = "mahogany" => WoodDef { name: Key("Красное дерево"), max_temp: f64::INFINITY, bonus: 38.0, tree: "tree_round" },
     }
 }

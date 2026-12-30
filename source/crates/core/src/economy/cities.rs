@@ -10,12 +10,12 @@ use crate::buildings::Property;
 use crate::company::{Company, Unit};
 use crate::config::{BASE_WAGE, HIRE_RATE, NEW_HIRE_QUAL, QUIT_RATE, WORKFORCE};
 use crate::country::{City, CityId, Country, Profile, SEED};
-use crate::format::money;
 use crate::products::Product;
 use crate::random::Random;
 use crate::rounding::round1;
 use crate::rules::base_wage;
 use crate::setup::Events;
+use di_lang::{Key, num, phrase, pieces};
 
 const YEAR: f64 = 360.0;
 /// В год: поначалу чуть ниже нуля, без развития город тает.
@@ -276,17 +276,22 @@ impl Cities {
         state.birth_bonus = if good { 0.004 } else { -0.004 };
         state.bonus_days = rng.integer(180, 360) as u32;
         let name = &country.city(city).name;
-        let what = if good {
-            "правительство ввело выплаты семьям — рождаемость вырастет на ближайший год."
+        let mut text = if good {
+            phrase!(
+                "«{name}»: правительство ввело выплаты семьям — рождаемость вырастет на ближайший год.",
+                name
+            )
         } else {
-            "правительство урезало бюджет роддомов — рождаемость снизится на ближайший год."
+            phrase!(
+                "«{name}»: правительство урезало бюджет роддомов — рождаемость снизится на ближайший год.",
+                name
+            )
         };
-        let shield = if state.private_medicine >= 50.0 {
-            " Частная медицина города почти не даёт этому повлиять."
-        } else {
-            ""
-        };
-        let text = format!("«{name}»: {what}{shield}");
+        if state.private_medicine >= 50.0 {
+            text = text.then(Key(
+                " Частная медицина города почти не даёт этому повлиять.",
+            ));
+        }
         news.add(Scope::Region, day, Some(city), text);
     }
 
@@ -298,11 +303,12 @@ impl Cities {
         state.collapsed = true;
         let flee = state.population * rng.range(0.03, 0.08);
         self.resettle(city, flee);
-        let (name, people) = (&country.city(city).name, money(flee));
-        let people = people.trim_start_matches('$');
-        let text = format!(
+        let (name, people) = (&country.city(city).name, pieces(flee));
+        let text = phrase!(
             "Коллапс в «{name}»: теневой рынок обрушил экономику — \
-             спрос и зарплаты упали, уехали {people} жителей."
+             спрос и зарплаты упали, уехали {people} жителей.",
+            name,
+            people
         );
         news.add(Scope::World, self.day, Some(city), text);
     }
@@ -416,8 +422,9 @@ impl Cities {
                 if state.collapsed && state.economy > 0.97 {
                     state.collapsed = false;
                     let name = &country.city(id).name;
-                    let text = format!(
-                        "«{name}» оправился после коллапса: рабочие места и спрос вернулись."
+                    let text = phrase!(
+                        "«{name}» оправился после коллапса: рабочие места и спрос вернулись.",
+                        name
                     );
                     news.add(Scope::Region, self.day, Some(id), text);
                 }
@@ -457,9 +464,17 @@ impl Cities {
             };
             let (name, percent) = (&country.city(id).name, change.abs() * 100.0);
             let text = if change < 0.0 {
-                format!("Массовый отъезд: за месяц «{name}» потерял {percent:.1}% жителей.")
+                phrase!(
+                    "Массовый отъезд: за месяц «{name}» потерял {percent}% жителей.",
+                    name,
+                    percent = num(percent, 1)
+                )
             } else {
-                format!("Новосёлы: за месяц население «{name}» выросло на {percent:.1}%.")
+                phrase!(
+                    "Новосёлы: за месяц население «{name}» выросло на {percent}%.",
+                    name,
+                    percent = num(percent, 1)
+                )
             };
             news.add(scope, self.day, Some(id), text);
         }

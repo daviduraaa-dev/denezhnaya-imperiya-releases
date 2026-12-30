@@ -8,6 +8,7 @@ use bevy::{
     text::LineBreak,
 };
 use di_core::net::{CHAT_TEXT, ChatLine, Lines};
+use di_lang::{Lang, Phrase, tr};
 use std::sync::Arc;
 
 use crate::{
@@ -46,7 +47,7 @@ pub struct Chat {
     /// Последнее отправленное: возвращается в строку, если хозяин его не принял.
     sent: String,
     /// Почему сообщение не ушло.
-    error: Option<String>,
+    error: Option<Phrase>,
     lines: Lines,
     unread: usize,
     /// Сколько последних строк ещё видно при закрытом окошке и до какого времени.
@@ -179,10 +180,11 @@ struct Entry;
 /// То, от чего зависит разметка; набираемый текст меняется на месте.
 #[derive(PartialEq, Clone)]
 struct View {
+    lang: Lang,
     open: bool,
     lines: Vec<ChatLine>,
     unread: usize,
-    error: Option<String>,
+    error: Option<Phrase>,
 }
 
 fn entry(text: &str) -> String {
@@ -217,6 +219,7 @@ fn draw(
         chat.lines.len().saturating_sub(chat.recent)
     };
     let view = View {
+        lang: di_lang::current(),
         open: chat.open,
         lines: chat.lines[from..].to_vec(),
         unread: chat.unread,
@@ -317,7 +320,7 @@ fn draw(
                     }
                     p.spawn(text(
                         font,
-                        "Enter — отправить   ·   Esc — закрыть",
+                        tr!("Enter — отправить   ·   Esc — закрыть"),
                         12.,
                         LIGHT,
                     ));
@@ -332,8 +335,8 @@ fn draw(
             }
             if !view.open {
                 let (label, color) = match view.unread {
-                    0 => ("Чат · Enter".into(), CELL),
-                    n => (format!("Чат · Enter · новых: {n}"), GOLD),
+                    0 => (tr!("Чат · Enter"), CELL),
+                    n => (tr!("Чат · Enter · новых: {n}", n), GOLD),
                 };
                 p.spawn(Node::default())
                     .with_children(|p| button(p, font, &label, color, Toggle));

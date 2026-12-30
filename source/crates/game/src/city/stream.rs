@@ -21,6 +21,7 @@ use di_game::{
     lobby::{Preferences, Quality},
     toon::motion::Motion,
 };
+use di_lang::tr;
 
 use super::{
     CityAssets, GameCountry, HiddenLot, PlayerBuildings, ShowCity,
@@ -236,7 +237,7 @@ fn start(
     let plan =
         AsyncComputeTaskPool::get().spawn(async move { CityPlan::new(&world, &catalog, id) });
     let root = (
-        Name::new("Город"),
+        Name::new(tr!("Город")),
         Transform::default(),
         Visibility::default(),
     );

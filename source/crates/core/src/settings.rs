@@ -1,8 +1,12 @@
 //! Настройки игрока: значения по умолчанию и пределы.
+//!
+//! Перевод: все строки этого файла — ключи.
+
+use di_lang::Key;
 
 #[derive(Debug)]
 pub struct SliderDef {
-    pub name: &'static str,
+    pub name: Key,
     pub default: f64,
     pub min: f64,
     pub max: f64,
@@ -10,13 +14,13 @@ pub struct SliderDef {
 
 #[derive(Debug)]
 pub struct ToggleDef {
-    pub name: &'static str,
+    pub name: Key,
     pub default: bool,
 }
 
 const fn slider(name: &'static str, default: f64, min: f64, max: f64) -> SliderDef {
     SliderDef {
-        name,
+        name: Key(name),
         default,
         min,
         max,
@@ -24,7 +28,10 @@ const fn slider(name: &'static str, default: f64, min: f64, max: f64) -> SliderD
 }
 
 const fn toggle(name: &'static str, default: bool) -> ToggleDef {
-    ToggleDef { name, default }
+    ToggleDef {
+        name: Key(name),
+        default,
+    }
 }
 
 pub static MUSIC: SliderDef = slider("Музыка", 0.5, 0.0, 1.0);

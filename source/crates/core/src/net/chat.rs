@@ -3,6 +3,7 @@
 //! Очередей нет: каждый пишущий поток сам забирает строки новее показанных, как точки персонажей.
 //! Поэтому вошедший снова получает недавнюю историю тем же путём.
 
+use di_lang::{Phrase, phrase};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -28,7 +29,8 @@ pub struct ChatLine {
     pub number: u64,
     /// Кто написал и его имя; `None` — сообщение самой игры.
     pub author: Option<(CompanyId, String)>,
-    pub text: String,
+    /// Слова игрока как есть или фраза самой игры: каждый видит её на своём языке.
+    pub text: Phrase,
 }
 
 /// Строки по порядку; замена `Arc` означает, что они изменились.
@@ -81,7 +83,7 @@ pub(super) struct Chat {
 }
 
 impl Chat {
-    fn push(&mut self, author: Option<(CompanyId, String)>, text: String) {
+    fn push(&mut self, author: Option<(CompanyId, String)>, text: Phrase) {
         self.number += 1;
         let lines = Arc::make_mut(&mut self.lines);
         lines.push(ChatLine {
@@ -93,12 +95,12 @@ impl Chat {
     }
 
     /// Сообщение от самой игры.
-    pub fn tell(&mut self, text: String) {
+    pub fn tell(&mut self, text: Phrase) {
         self.push(None, text);
     }
 
     /// Игрок вошёл или вышел.
-    pub fn visit(&mut self, key: Token, text: String) {
+    pub fn visit(&mut self, key: Token, text: Phrase) {
         if spend(&mut self.visits, key, VISITS) {
             self.tell(text);
         }
@@ -109,21 +111,24 @@ impl Chat {
         key: Token,
         author: (CompanyId, String),
         text: &str,
-    ) -> Result<(), String> {
+    ) -> Result<(), Phrase> {
         if self.muted.contains(&key) {
-            return Err("Хозяин отключил вам чат".into());
+            return Err(phrase!("Хозяин отключил вам чат"));
         }
         let text = clean(text);
         if text.is_empty() {
-            return Err("Сообщение пустое".into());
+            return Err(phrase!("Сообщение пустое"));
         }
         if text.chars().count() > CHAT_TEXT {
-            return Err(format!("Сообщение длиннее {CHAT_TEXT} знаков"));
+            return Err(phrase!(
+                "Сообщение длиннее {chat_text} знаков",
+                chat_text = CHAT_TEXT
+            ));
         }
         if !spend(&mut self.budgets, key, (RATE, BURST)) {
-            return Err("Слишком часто. Подождите пару секунд".into());
+            return Err(phrase!("Слишком часто. Подождите пару секунд"));
         }
-        self.push(Some(author), text);
+        self.push(Some(author), Phrase::raw(text));
         Ok(())
     }
 
@@ -138,7 +143,7 @@ impl Chat {
 pub(super) fn receive(known: &Mutex<Lines>, mut new: Vec<ChatLine>) {
     keep_recent(&mut new);
     for line in &mut new {
-        line.text = cut(&line.text, CHAT_TEXT);
+        line.text = std::mem::take(&mut line.text).map_text(&|t| cut(t, CHAT_TEXT));
         if let Some((_, name)) = &mut line.author {
             *name = cut(name, 20);
         }
@@ -187,11 +192,11 @@ mod tests {
         assert!(chat.say(vera, who(8), "б").is_err());
         // сто переподключений переписку не вытесняют
         for _ in 0..100 {
-            chat.visit(bob, "вход".into());
+            chat.visit(bob, Phrase::raw("вход"));
         }
         assert_eq!(chat.lines.len(), 6 + VISITS.1 as usize);
         for i in 0..100 {
-            chat.tell(format!("{i}"));
+            chat.tell(Phrase::raw(i.to_string()));
         }
         assert_eq!(chat.lines.len(), CHAT_LINES);
         let (last, new) = chat.since(109).unwrap();
@@ -205,13 +210,14 @@ mod tests {
         let line = |number| ChatLine {
             number,
             author: Some((CompanyId(0), "х\u{202e}".repeat(99))),
-            text: "\u{7}ы".repeat(9999),
+            text: Phrase::raw("\u{7}ы".repeat(9999)),
         };
         receive(&known, (1..500).map(line).collect());
         let lines = known.lock().unwrap().clone();
         assert_eq!(lines.len(), CHAT_LINES);
         assert!(lines.iter().all(|l| {
-            l.text.chars().count() <= CHAT_TEXT && l.author.as_ref().unwrap().1 == "х".repeat(10)
+            l.text.ru().chars().count() <= CHAT_TEXT
+                && l.author.as_ref().unwrap().1 == "х".repeat(10)
         }));
         // уже известное не повторяется
         receive(&known, vec![line(499), line(3)]);
@@ -221,7 +227,7 @@ mod tests {
         // десятки мегабайт от хозяина не чистятся целиком
         let begun = Instant::now();
         let huge = ChatLine {
-            text: "а ".repeat(10 << 20),
+            text: Phrase::raw("а ".repeat(10 << 20)),
             ..line(501)
         };
         receive(&known, vec![huge]);
