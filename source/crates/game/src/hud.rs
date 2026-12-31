@@ -12,6 +12,11 @@ use di_core::{
     command::Location,
     config::WORK_ENERGY,
     format::{date, money},
+    logo::Logo,
+};
+use di_game::{
+    lobby::button_finish,
+    logo::{LogoImages, picture},
 };
 use di_lang::{Lang, Phrase, num, phrase, tr};
 
@@ -23,7 +28,7 @@ use crate::lines::{GREEN, PINK};
 use crate::map::MapView;
 use crate::sound::Cue;
 use crate::widgets::{
-    CELL, EDGE, GOLD, INK, LIGHT, OFF, SEA, UiFont, button, button_with, row, text,
+    CELL, EDGE, GOLD, INK, LIGHT, OFF, Pressable, SEA, UiFont, button, button_with, row, text,
 };
 
 pub struct HudPlugin;
@@ -42,6 +47,8 @@ impl Plugin for HudPlugin {
 
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 enum Tool {
+    /// Окошко своей компании.
+    Company,
     /// Пауза или продолжить.
     Pause,
     Speed(Speed),
@@ -64,6 +71,9 @@ struct Value(usize);
 #[derive(PartialEq, Clone)]
 struct Layout {
     lang: Lang,
+    logo: Logo,
+    /// Размер букв названия: длинное мельче.
+    name_size: f32,
     /// Выбранная скорость, действительная и потолок. Длительность дня сюда не входит: она меняется
     /// каждый день, а строка от неё не зависит.
     speeds: [Speed; 3],
@@ -76,6 +86,9 @@ struct Layout {
     /// Баланс в минусе, месяц убыточный, сил на смену не хватает.
     bad: [bool; 3],
 }
+
+/// Знаков названия помещается в строку.
+const FITS: usize = 21;
 
 /// Высота строки: окна карты и персонажа начинаются ниже.
 pub const HEIGHT: f32 = 62.0;
@@ -90,6 +103,7 @@ fn press(
     mut map: ResMut<MapView>,
     mut cues: MessageWriter<Cue>,
     mut friends: ResMut<crate::network::Card>,
+    mut company: ResMut<crate::company::Card>,
 ) {
     for click in clicks.read() {
         let Ok(&tool) = tools.get(click.entity) else {
@@ -103,6 +117,7 @@ fn press(
         }
         let pace = snapshot.pace;
         match tool {
+            Tool::Company => company.open ^= true,
             Tool::Pause => session.send(Command::Speed(state.toggle_pause(pace))),
             // гостю откажет хозяин: ответ виден в ленте сообщений
             Tool::Speed(speed) if !session.is_guest() && !pace.allows(speed) => {
@@ -159,6 +174,7 @@ fn draw(
     old: Query<Entity, With<Hud>>,
     mut values: Query<(&Value, &mut Text)>,
     mut last: Local<Option<Layout>>,
+    (mut logos, mut images, mut seen): (ResMut<LogoImages>, ResMut<Assets<Image>>, Local<u64>),
 ) {
     let (Some(snapshot), Some(session), Some(font), Some(country)) =
         (&current.0, &session, &font, &country)
@@ -170,20 +186,24 @@ fn draw(
         }
         return;
     };
-    if !old.is_empty() && !(current.is_changed() || map.is_changed() || state.is_changed()) {
+    let version = session.logos().version();
+    let changed =
+        current.is_changed() || map.is_changed() || state.is_changed() || version != *seen;
+    if !old.is_empty() && !changed {
         return;
     }
+    *seen = version;
     let font = &font.0;
     let company = snapshot.game.company();
     let pace = snapshot.pace;
     let profit = company.turnover.revenue - company.turnover.cost;
+    let mut name = company.name.to_string();
+    let long = name.chars().count();
+    if long > FITS {
+        name = name.chars().take(FITS - 1).chain(['…']).collect();
+    }
     let texts = [
-        company
-            .name
-            .to_string()
-            .chars()
-            .take(16)
-            .collect::<String>(),
+        name,
         money(company.cash).to_string(),
         date(snapshot.game.world.cities.day).to_string(),
         num(company.affairs.reputation.floor(), 0).to_string(),
@@ -206,6 +226,12 @@ fn draw(
     ];
     let layout = Layout {
         lang: di_lang::current(),
+        logo: session.logos().get(snapshot.game.player),
+        name_size: match long {
+            ..=13 => 17.,
+            14..=16 => 15.,
+            _ => 12.5,
+        },
         speeds: [pace.selected, pace.effective, pace.limit],
         map: map.active,
         guest: session.is_guest(),
@@ -244,7 +270,10 @@ fn draw(
                 width: percent(100),
                 height: px(HEIGHT),
                 border: UiRect::bottom(px(2)),
-                padding: UiRect::axes(px(18), px(3)),
+                padding: UiRect {
+                    left: px(10),
+                    ..UiRect::axes(px(18), px(3))
+                },
                 ..row()
             },
         ))
@@ -258,13 +287,18 @@ fn draw(
             .into_iter()
             .enumerate()
             {
-                bar.spawn(Node {
-                    flex_direction: FlexDirection::Column,
-                    max_width: px([165, 150, 140, 104][index]),
-                    overflow: Overflow::clip(),
-                    ..default()
-                })
-                .with_children(|column| {
+                let column = (
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        max_width: px([165, 150, 140, 104][index]),
+                        // тесно — первым уступает название
+                        min_width: if index == 0 { px(0) } else { auto() },
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                );
+                let fill = |column: &mut ChildSpawnerCommands| {
                     column.spawn(text(font, title, 11., LIGHT));
                     let color = match index {
                         1 if layout.bad[0] => PINK,
@@ -274,7 +308,12 @@ fn draw(
                     };
                     column.spawn((
                         Value(index),
-                        text(font, &texts[index], 17., color),
+                        text(
+                            font,
+                            &texts[index],
+                            if index == 0 { layout.name_size } else { 17. },
+                            color,
+                        ),
                         TextLayout::no_wrap(),
                     ));
                     let color = match index {
@@ -288,6 +327,28 @@ fn draw(
                         text(font, &texts[index + 4], 11., color),
                         TextLayout::no_wrap(),
                     ));
+                };
+                if index > 0 {
+                    bar.spawn(column).with_children(fill);
+                    continue;
+                }
+                // логотип и название — кнопка: открывает окошко компании
+                bar.spawn((
+                    Tool::Company,
+                    Pressable,
+                    button_finish(INK),
+                    Node {
+                        align_items: AlignItems::Center,
+                        min_width: px(150),
+                        column_gap: px(8),
+                        padding: UiRect::all(px(3)).with_right(px(8)),
+                        border_radius: BorderRadius::all(px(8)),
+                        ..default()
+                    },
+                ))
+                .with_children(|p| {
+                    p.spawn(picture(logos.get(&mut images, &layout.logo), 46.));
+                    p.spawn(column).with_children(fill);
                 });
             }
             bar.spawn(Node {

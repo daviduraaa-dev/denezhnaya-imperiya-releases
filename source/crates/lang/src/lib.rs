@@ -31,7 +31,7 @@ pub fn translated(text: &str) -> String {
     catalog::find(text, current()).0.into_owned()
 }
 
-pub use number::{Date, Num, date, money, num, percent, pieces, price};
+pub use number::{Date, Num, calendar, date, money, num, percent, pieces, price};
 pub use phrase::{Arg, Key, Phrase};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

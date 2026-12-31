@@ -64,7 +64,7 @@ impl World {
             .shares
             .keys()
             .copied()
-            .filter(|&s| s != Stock::Public(id) && p.available(s) > 0)
+            .filter(|&s| s != Stock::Public(id) && p.available(s) > 0 && !self.locked(id, s))
             .map(|s| {
                 (
                     s,
@@ -172,7 +172,7 @@ impl World {
     }
 
     /// При снятии бумаги с торгов досрочно рассчитываем только опционы на неё.
-    pub(super) fn settle_options(&mut self, id: CompanyId, delisting: Option<Stock>) {
+    pub(crate) fn settle_options(&mut self, id: CompanyId, delisting: Option<Stock>) {
         let c = &mut self.companies[id.index()];
         for i in (0..c.portfolio.options.len()).rev() {
             let o = c.portfolio.options[i];

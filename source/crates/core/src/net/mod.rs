@@ -32,15 +32,18 @@ use crate::{Building, CityId, Command, CompanyId, Product, UnitKind};
 
 /// Меняется при любой несовместимой правке сообщений.
 /// 2 — чат и скорость времени, которую задаёт хозяин.
-const PROTOCOL: u32 = 2;
+/// 3 — название и логотип компании.
+const PROTOCOL: u32 = 3;
 /// Хозяин занимает первый свободный порт из этого ряда, один номер для TCP и UDP.
 pub const PORTS: std::ops::Range<u16> = 47_820..47_828;
 /// Игроков в игре одновременно, вместе с хозяином.
 pub const MAX_PLAYERS: usize = 8;
 /// Чужих компаний в одной партии, вместе с теми, чьи хозяева не в игре.
 pub const MAX_COMPANIES: usize = 32;
-/// Самое большое сообщение игрока хозяину: команды занимают десятки байт.
-const MAX_REQUEST: usize = 4 << 10;
+/// Самое большое приветствие и ответ на него.
+const MAX_GREETING: usize = 4 << 10;
+/// Самое большое сообщение вошедшего игрока: его логотип. Команды занимают десятки байт.
+const MAX_REQUEST: usize = crate::logo::MAX_BYTES + 16;
 /// Самое большое сообщение хозяина и партия после распаковки.
 const MAX_FRAME: usize = 64 << 20;
 /// Молчание дольше этого — связь потеряна.
@@ -66,6 +69,8 @@ enum ToHost {
     Place(Place),
     Pulse,
     Chat(String),
+    /// Логотип своей компании, см. [`Logo::to_bytes`](crate::logo::Logo::to_bytes).
+    Logo(Vec<u8>),
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -81,6 +86,8 @@ enum ToClient {
     Chat(Vec<ChatLine>),
     /// Сообщение не принято: причина.
     ChatRefused(Phrase),
+    /// Новый логотип компании; вошедшему — все, раньше первого снимка.
+    Logo(CompanyId, Vec<u8>),
 }
 
 /// Чем занят персонаж другого игрока.
@@ -130,7 +137,7 @@ static FINGERPRINT: LazyLock<u32> = LazyLock::new(|| {
 const OUTDATED: Key = Key("У хозяина другая версия игры. Обновите игру у всех игроков");
 
 /// Управляющие и невидимые знаки, в том числе меняющие направление письма.
-fn hidden(c: char) -> bool {
+pub(crate) fn hidden(c: char) -> bool {
     c.is_control()
         || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
             | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')

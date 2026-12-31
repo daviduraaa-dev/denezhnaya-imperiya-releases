@@ -15,6 +15,7 @@ use crate::finance::Reply;
 use crate::managers::{Limit, Role};
 use crate::settings::Settings;
 use crate::setup::Setup;
+use crate::spirit::Deed;
 use crate::{
     Building, BuildingId, CityId, Company, CompanyId, CompanyStage, Country, DepositId, PlotId,
     UnitKind, UnitRef, World,
@@ -78,6 +79,12 @@ pub enum Command {
     Manager(Role, bool),
     /// Задать менеджерам предел.
     ManagerLimit(Limit, f64),
+    /// Поднять рабочий дух предприятия.
+    Encourage(BuildingId, Deed),
+    /// Закрыть экран итогов: победа, разорение или поглощение компании игрока.
+    Continue,
+    /// Назвать свою компанию.
+    Rename(String),
 }
 
 /// Реальные часы с начала сеанса. Перерыв между сменами не зависит от ускорения мира.
@@ -226,18 +233,30 @@ impl Game {
     pub fn run_day(&mut self, country: &Country, pool: &bevy_tasks::TaskPool) {
         self.world.run_day(country, pool);
         crate::bots::play(self, country, pool);
-        // меры городов чаще касаются предприятий игроков: каждый день — другого по очереди
         let seats = self.seats.iter().map(|s| s.player);
-        let mut here: Vec<_> = seats
-            .filter(|p| !self.world.companies[p.index()].away)
+        let players: Vec<_> = seats.chain([self.player]).collect();
+        if let Some(new) = self.world.rivals_day(country, &players) {
+            crate::bots::settle_in(self, country, new);
+        }
+        // меры городов чаще касаются предприятий игроков: каждый день — другого по очереди
+        let here = players.iter().copied();
+        let here: Vec<_> = here
+            .filter(|p| *p == self.player || !self.world.companies[p.index()].away)
             .collect();
-        here.push(self.player);
+        for seat in &mut self.seats {
+            // партия может оборваться и без выхода игрока
+            if !self.world.companies[seat.player.index()].away {
+                seat.left = self.world.cities.day;
+            }
+        }
         let turn = self.world.cities.day as usize % here.len();
         self.world.affairs_day(country, here[turn]);
+        // после менеджеров: сегодняшний простой они ещё видят и цен по нему не меняют
         self.managers_day(country);
+        self.world.spirit_day(country);
         for n in 0..=self.seats.len() {
             self.swap(n);
-            // после банкротства игрок начинает заново
+            // после банкротства и поглощения игрок начинает заново
             if self.company().day == 0 && !self.company().away {
                 self.location = Location::default();
                 self.cooldowns = Cooldowns::default();
@@ -430,6 +449,13 @@ impl Game {
             Decide(event, choice) => self.world.decide(self.player, event, choice),
             Manager(role, hire) => self.set_manager(country, role, hire),
             ManagerLimit(limit, value) => self.set_limit(limit, value),
+            Encourage(id, deed) => self.encourage(country, self.player, id, deed),
+            Continue => {
+                let player = self.player;
+                self.world.rivalry.recaps.retain(|r| r.company != player);
+                Ok(phrase!("Игра продолжается"))
+            }
+            Rename(name) => self.rename(&name),
         };
         if reply.is_ok() {
             self.check_location();
@@ -469,6 +495,16 @@ impl Game {
         if company.index() >= self.world.companies.len() || company == self.player {
             return Err(phrase!("Компания не найдена"));
         }
+        self.act_for(country, company, action)
+    }
+
+    /// То же для любой компании: так прогоны баланса играют и за игрока.
+    pub(crate) fn act_for(
+        &mut self,
+        country: &Country,
+        company: CompanyId,
+        action: Command,
+    ) -> Reply {
         let player = std::mem::replace(&mut self.player, company);
         use Command::*;
         let reply = match action {
@@ -481,6 +517,9 @@ impl Game {
             SetUnit(at, kind) => self.set_unit(at, kind),
             RemoveUnit(at) => self.remove_unit(at),
             Unit(at, change) => self.edit_unit(country, at, change),
+            Encourage(id, deed) => self.encourage(country, company, id, deed),
+            // перерыв после входа — только для игроков сети
+            Finance(deal) => self.deal(country, deal, Duration::MAX),
             _ => Err(phrase!("Боту недоступно это действие")),
         };
         self.player = player;

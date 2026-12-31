@@ -231,7 +231,8 @@ fn outcome(
     let ours = market.counters.iter().map(|entry| {
         let (owner, counter) = entry;
         let (company, lot) = (&companies[*owner], stock(entry));
-        let Some(unit) = company.unit(counter.unit) else {
+        let building = company.building(counter.unit.building);
+        let Some((building, unit)) = building.zip(company.unit(counter.unit)) else {
             return Seller {
                 attractiveness: 0.0,
                 cap: 0.0,
@@ -256,7 +257,7 @@ fn outcome(
         let capacity = unit.kind.effective_capacity(
             unit.level,
             unit.product,
-            unit.staffing(),
+            building.effort(unit),
             &company.stats,
             &company.studied,
         );

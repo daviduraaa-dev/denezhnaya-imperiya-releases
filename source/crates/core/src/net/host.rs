@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use super::chat::Chat;
 use super::parts::{Parts, pack, split};
 use super::*;
+use crate::logo::Logo;
 use crate::simulation::{Door, Remote, Simulation};
 
 /// Соединений сразу, вместе с теми, кто ещё не назвал код.
@@ -29,6 +30,10 @@ const RATE: f64 = 15.0;
 const BURST: f64 = 40.0;
 /// Сколько команды стоят по сравнению с точкой персонажа.
 const LIGHT: f64 = 0.2;
+/// Своя картинка — десятки килобайт каждому игроку: не чаще раза в секунду.
+const HEAVY: f64 = RATE;
+/// Готовый значок не длиннее, байт.
+const SMALL: usize = 3;
 /// Чаще этого изменения мира не рассылаются, если игрок ничего не делал.
 const REFRESH: Duration = Duration::from_millis(200);
 
@@ -346,7 +351,7 @@ fn serve(shared: &Arc<Shared>, mut stream: TcpStream) -> io::Result<()> {
         stream: &stream,
         until: Instant::now() + GREETING,
     };
-    let (hello, _) = read_frame::<Hello>(&mut hurry, MAX_REQUEST)?;
+    let (hello, _) = read_frame::<Hello>(&mut hurry, MAX_GREETING)?;
     let (player, outbox) = match enter(shared, &hello, &stream) {
         Ok(entered) => entered,
         Err(reason) => {
@@ -467,8 +472,9 @@ fn obey(
         let (message, _) = read_frame::<ToHost>(stream, MAX_REQUEST)?;
         budget = (budget + last.elapsed().as_secs_f64() * RATE).min(BURST);
         last = Instant::now();
-        budget -= match message {
-            ToHost::Command(_) | ToHost::Chat(_) => 1.0,
+        budget -= match &message {
+            ToHost::Logo(bytes) if bytes.len() > SMALL => HEAVY,
+            ToHost::Command(_) | ToHost::Chat(_) | ToHost::Logo(_) => 1.0,
             _ => LIGHT,
         };
         if budget < 0.0 {
@@ -497,6 +503,11 @@ fn obey(
                     outbox.push(ToClient::ChatRefused(e));
                 }
             }
+            // негодный логотип — не повод прощаться: у компании будет стандартный
+            ToHost::Logo(bytes) => {
+                let logo = Logo::read(&bytes).unwrap_or_else(|| Logo::standard(player));
+                shared.door.logos().set(player, logo);
+            }
         }
     }
 }
@@ -512,7 +523,7 @@ fn send(
     count(write_frame(stream, &Ok::<_, Phrase>(player))?);
     let mut known = Parts::new();
     let mut shown = None;
-    let (mut version, mut read) = (0, 0);
+    let (mut version, mut read, mut logos) = (0, 0, 0);
     let now = Instant::now();
     let (mut refreshed, mut moved, mut spoke) = (now - REFRESH, now - STEP, now);
     loop {
@@ -523,6 +534,13 @@ fn send(
             }
             (std::mem::take(&mut queue.0), queue.1)
         };
+        let (last, changed) = shared.door.logos().since(logos);
+        logos = last;
+        for (id, logo) in changed.into_iter().filter(|_| !closed) {
+            let message = ToClient::Logo(id, logo.to_bytes());
+            count(write_frame(stream, &message)?);
+            spoke = Instant::now();
+        }
         // ответ на команду приходит не раньше её последствий
         if (!messages.is_empty() || refreshed.elapsed() >= REFRESH)
             && !closed
@@ -632,7 +650,7 @@ mod tests {
                 code: host.code().into(),
             };
             write_frame(&mut stream, &hello).unwrap();
-            let answer = read_frame::<Result<CompanyId, Phrase>>(&mut stream, MAX_REQUEST);
+            let answer = read_frame::<Result<CompanyId, Phrase>>(&mut stream, MAX_GREETING);
             (stream, answer.unwrap().0)
         };
         for (protocol, data) in [(PROTOCOL - 1, *FINGERPRINT), (PROTOCOL, 0)] {
@@ -664,6 +682,51 @@ mod tests {
         }
         assert!(host.chat().iter().all(|l| l.author.is_none()));
         host.say("Я на месте").unwrap();
+        drop((host, sim));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Негодный логотип заменяется стандартным, а связь и партия живут дальше.
+    #[test]
+    fn a_bad_logo_never_ends_the_game() {
+        let pool = ComputeTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(4).build());
+        let country = Arc::new(Country::new(pool));
+        let dir = std::env::temp_dir().join(format!("di-net-logo-{}", std::process::id()));
+        let sim = Simulation::start(country, Store::new(&dir), Slot::FIRST, None).unwrap();
+        let host = Host::open(&sim, "Алиса", Ipv4Addr::LOCALHOST.into()).unwrap();
+        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, host.port())).unwrap();
+        stream.set_read_timeout(Some(SILENCE)).unwrap();
+        let hello = Hello {
+            protocol: PROTOCOL,
+            data: *FINGERPRINT,
+            nickname: "Боб".into(),
+            token: [3; 16],
+            code: host.code().into(),
+        };
+        write_frame(&mut stream, &hello).unwrap();
+        let answer = read_frame::<Result<CompanyId, Phrase>>(&mut stream, MAX_GREETING);
+        let bob = answer.unwrap().0.unwrap();
+        let good = Logo::own(vec![200; crate::logo::PIXELS]).unwrap();
+        // заголовок PNG с огромными размерами, недобор точек, несуществующий значок, пустота
+        let bomb =
+            b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\xff\xff\xff\xff\xff\xff\xff\xff\x08\x06".to_vec();
+        let short = good.to_bytes()[..1000].to_vec();
+        for bad in [bomb, short, vec![0, 250, 250], vec![]] {
+            for (sent, expected) in [(good.to_bytes(), &good), (bad, &Logo::standard(bob))] {
+                write_frame(&mut stream, &ToHost::Logo(sent)).unwrap();
+                loop {
+                    match read_frame::<ToClient>(&mut stream, MAX_FRAME).unwrap().0 {
+                        ToClient::Logo(id, bytes) if id == bob => {
+                            assert_eq!(Logo::read(&bytes).as_ref(), Some(expected));
+                            break;
+                        }
+                        ToClient::Closed(reason) => panic!("{reason}"),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        assert_eq!(host.guests(), 1);
         drop((host, sim));
         std::fs::remove_dir_all(dir).unwrap();
     }

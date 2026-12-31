@@ -2,9 +2,10 @@
 //! только на 127.0.0.1. Обеим даётся одна папка `--net-folder` (в ней хозяин оставляет код входа) и
 //! разные `--saves` и `--shots`.
 //!
-//! Алиса через меню открывает новую партию, Боб находит её в списке и входит по коду. Оба строят,
-//! нанимают управляющего делами и видят дома друг друга. Алиса ускоряет время и сворачивает окно, переписывается с Бобом, ставит
-//! паузу; у Боба клавиша паузы не действует. Потом они встречаются на улице; Боб выходит в меню и возвращается в свою компанию;
+//! Алиса через меню называет компанию, выбирает значок и открывает новую партию, Боб находит её в списке и входит по коду.
+//! Логотип Боба — картинка из `--logo-file`, если она задана. Оба строят,
+//! нанимают управляющего делами и видят дома друг друга. Алиса меняет название и логотип, ускоряет время и сворачивает окно, переписывается с Бобом, ставит
+//! паузу; у Боба клавиша паузы не действует. Алиса смотрит соседний город и возвращается: имя над Бобом на месте. Потом они встречаются на улице; Боб выходит в меню и возвращается в свою компанию;
 //! Алиса сохраняет партию, выходит и открывает её снова — компании обоих на месте.
 //! С ключом `--net-wait` оба после входа Боба только держат партию открытой: у гостя так проверяется
 //! другой прогон, например `--demo-net-join --net-wait --demo-business`.
@@ -19,7 +20,10 @@ use bevy::{
     prelude::*,
     window::PrimaryWindow,
 };
-use di_core::{Building, Command, CompanyId, Game, PlotId, clock::Speed, managers::Role};
+use di_core::{
+    Building, CityId, Command, CompanyId, Game, PlotId, clock::Speed, command::Location,
+    logo::Logo, managers::Role,
+};
 use di_game::lobby::Lobby;
 
 use crate::{
@@ -32,7 +36,7 @@ use crate::{
         MapView,
         demo::{free_plot, report, shot},
     },
-    network::{Card, Friend},
+    network::{Card, Friend, Tag},
     person::{Script, Walker},
 };
 
@@ -109,6 +113,17 @@ fn managed(game: &Game) -> bool {
     })
 }
 
+/// Алиса и её новый значок после переименования.
+const RENAMED: &str = "Рога и копыта";
+const REDRAWN: Logo = Logo::Ready { icon: 6, color: 2 };
+const BOB: &str = "Bob & Fils";
+
+/// Чем одна игра видит компанию другой.
+fn seen(session: Option<&Session>, game: &Game, id: CompanyId) -> (String, Option<Logo>) {
+    let name = game.world.companies[id.index()].name.to_string();
+    (name, session.and_then(|s| s.logos().chosen(id)))
+}
+
 const GIVE_UP: f32 = 90.0;
 
 #[allow(clippy::too_many_arguments)]
@@ -133,9 +148,10 @@ fn run(
         ResMut<Walker>,
     ),
     friends: Query<(&Friend, &Transform)>,
+    tags: Query<(), With<Tag>>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    use KeyCode::{ArrowDown, Enter};
+    use KeyCode::{ArrowDown, ArrowRight, Enter};
     let now = time.elapsed_secs();
     let demo = &mut *demo;
     let mut event = |code, text: Option<char>, state| {
@@ -192,6 +208,10 @@ fn run(
         .then_some(active)
         .flatten();
     let other = game.as_ref().and_then(|g| Some(g.seats.first()?.player));
+    let home = game.as_ref().and_then(|g| match g.location {
+        Location::Street { city, .. } => Some(city),
+        Location::Inside { .. } => None,
+    });
     let next = |demo: &mut Demo, text: String| {
         report(&format!("{who}: {text}"));
         demo.step += 1;
@@ -282,6 +302,10 @@ fn run(
         }
         (true, 1) if waited > 1.5 && snap(demo, "h1-menu") => {
             demo.keys(&[ArrowDown, Enter]);
+            demo.text("Копыта");
+            // «Загрузить свой», значки, цвета, «Открыть партию»
+            demo.keys(&[ArrowDown, ArrowDown, ArrowRight, Enter]);
+            demo.keys(&[ArrowDown, ArrowDown, Enter]);
             next(demo, "открываю новую партию для друзей".into());
         }
         (true, 2) => {
@@ -325,6 +349,18 @@ fn run(
             demo.mark = demo.mark.max(0.0);
             if snap(demo, "h3-both-built") {
                 card.open = true;
+                let session = session.as_ref().unwrap();
+                let me = seen(Some(session), game, game.player);
+                assert_eq!(
+                    me,
+                    ("Копыта".into(), Some(Logo::Ready { icon: 1, color: 0 }))
+                );
+                let bob = seen(Some(session), game, other);
+                let own = std::env::args().any(|a| a == "--logo-file");
+                assert_eq!(bob.0, BOB);
+                assert_eq!(matches!(bob.1, Some(Logo::Own(_))), own);
+                session.send(Command::Rename(RENAMED.into()));
+                session.set_logo(game.player, REDRAWN).unwrap();
                 demo.keys(&[KeyCode::Digit5]);
                 demo.step = 39;
                 next(
@@ -376,11 +412,34 @@ fn run(
             next(demo, "время идёт дальше".into());
         }
         (true, 5) if !friends.is_empty() && waited > 2.0 => {
-            walk(&mut walker, Vec3::new(9.0, 0.0, 0.0));
-            next(demo, "Боб виден на улице".into());
+            let (Some(session), Some(country), Some(city)) = (&session, &country, &city) else {
+                return;
+            };
+            let near = CityId((city.id.0 + 1) % country.0.cities.len() as u16);
+            session.send(Command::ViewCity(Some(near)));
+            demo.step = 45;
+            next(demo, "Боб виден на улице; смотрю соседний город".into());
+        }
+        (true, 46) if waited > 1.0 => {
+            let (Some(session), Some(city)) = (&session, &city) else {
+                return;
+            };
+            if Some(city.id) != home {
+                session.send(Command::ViewCity(None));
+                next(demo, "соседний город показан, возвращаюсь".into());
+            }
+        }
+        (true, 47) if city.as_ref().map(|c| c.id) == home && !friends.is_empty() => {
+            if waited > 1.0 && snap(demo, "h3c-named") {
+                assert_eq!(tags.iter().count(), 1, "над Бобом нет имени");
+                walk(&mut walker, Vec3::new(9.0, 0.0, 0.0));
+                demo.step = 5;
+                next(demo, "имя над Бобом на месте".into());
+            }
         }
         (true, 6) if waited > 3.0 && meet(&mut walker) && waited > 4.0 => {
             if snap(demo, "h4-street") {
+                std::fs::write(file("street.txt"), "").expect("папка --net-folder");
                 next(demo, "снимок улицы сделан".into());
             }
         }
@@ -423,7 +482,13 @@ fn run(
             };
             let Some(other) = other else { return };
             let (mine, theirs) = (houses(game, game.player), houses(game, other));
-            let open = session.is_some_and(|s| s.host().is_some());
+            let open = session.as_ref().is_some_and(|s| s.host().is_some());
+            let session = session.as_deref();
+            assert_eq!(
+                seen(session, game, game.player),
+                (RENAMED.into(), Some(REDRAWN))
+            );
+            assert_eq!(seen(session, game, other).0, BOB);
             assert!(
                 open && mine.len() == 1 && theirs.len() == 1 && managed(game),
                 "{mine:?} {theirs:?}"
@@ -459,9 +524,28 @@ fn run(
                 "j5-join-again"
             };
             if snap(demo, name) {
-                demo.keys(&[ArrowDown, Enter]);
-                next(demo, "вхожу".into());
+                if demo.step == 2 {
+                    // «Компания»: название, картинка или значок, «Готово»
+                    demo.keys(&[ArrowDown, Enter]);
+                    demo.text(BOB);
+                    demo.keys(&[ArrowDown, Enter, ArrowDown]);
+                    if !std::env::args().any(|a| a == "--logo-file") {
+                        demo.keys(&[Enter]);
+                    }
+                    demo.step = 59;
+                    next(demo, "называю компанию".into());
+                } else {
+                    demo.keys(&[ArrowDown, ArrowDown, Enter]);
+                    next(demo, "вхожу".into());
+                }
             }
+        }
+        (false, 60) if waited > 1.0 && snap(demo, "j1a-company") => {
+            demo.keys(&[ArrowDown, ArrowDown, Enter]);
+            // партия, адрес, код, компания, «Войти»
+            demo.keys(&[ArrowDown, ArrowDown, ArrowDown, ArrowDown, Enter]);
+            demo.step = 2;
+            next(demo, "вхожу".into());
         }
         (false, 3) => {
             let (Some(game), Some(session), Some(_), Some(other)) = (&game, &session, &city, other)
@@ -510,6 +594,13 @@ fn run(
             next(demo, "чат закрыт".into());
         }
         (false, 44) if speed == Some(Speed::Paused) && waited > 1.0 => {
+            let (Some(game), Some(other)) = (&game, other) else {
+                return;
+            };
+            assert_eq!(
+                seen(session.as_deref(), game, other),
+                (RENAMED.into(), Some(REDRAWN))
+            );
             if snap(demo, "j2c-pause") {
                 next(demo, format!("хозяин поставил паузу, день {day}"));
             }
@@ -530,7 +621,7 @@ fn run(
             }
         }
         // хозяин успевает снять улицу
-        (false, 32) if waited > 6.0 => {
+        (false, 32) if file("street.txt").exists() => {
             if let Some(session) = &session {
                 state.return_to_menu(session);
                 next(demo, "выхожу в меню".into());
@@ -550,6 +641,7 @@ fn run(
                 mine == demo.plot.into_iter().collect::<Vec<_>>(),
                 "{mine:?}"
             );
+            assert_eq!(seen(session.as_deref(), game, game.player).0, BOB);
             if waited > 4.0 && snap(demo, "j6-back") {
                 std::fs::write(file("back.txt"), "").expect("папка --net-folder");
                 next(demo, format!("снова в своей компании, дом {mine:?}"));

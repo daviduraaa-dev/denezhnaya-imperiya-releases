@@ -21,6 +21,9 @@ fn main() {
     let country = Country::new(&pool);
     let mut game = Game::with_setup(&country, 11, &Setup::default());
     game.world.companies[0].cash = 12_000_000.0;
+    // «Моя компания» — вкладка новостей: прогон не должен спутать её с кнопкой наверху
+    let name = Command::Rename("Пекарь".into());
+    game.apply(&country, name, Duration::ZERO).unwrap();
     let mut plots = (0..country.city(CityId(0)).plot_count()).map(PlotId);
     for key in ["bakery", "grocery", "pharma_plant"] {
         let built = plots.any(|plot| {

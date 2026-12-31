@@ -27,6 +27,8 @@ gltf = { version = "1.4", default-features = false, features = ["names", "utils"
 flate2 = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Логотип компании из файла игрока. Та же версия уже нужна Bevy, добавлен только JPEG.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 # Свой поток вывода звука; та же версия уже нужна Bevy.
 rodio = { version = "0.22", default-features = false, features = ["playback"] }
 # Только для профиля: включают трассировку систем. `bevy/trace` тянет ещё и лишние библиотеки.
@@ -42,6 +44,15 @@ features = ["3d", "ui", "audio", "free_camera"]
 # Значок окна: те же версия и набор возможностей, что у Bevy.
 [target.'cfg(windows)'.dependencies]
 winit = { version = "0.30", default-features = false }
+# Выбор файла и корзина. Та же версия, что у загрузчика и Bevy.
+windows = { version = "0.62.2", features = [
+    "Win32_System_Com",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 # Значок и описание exe.
 [build-dependencies]

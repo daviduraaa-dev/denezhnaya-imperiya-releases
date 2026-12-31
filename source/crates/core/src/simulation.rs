@@ -3,13 +3,15 @@
 
 use crate::{
     Command, Country, Game,
-    affairs::DEADLINE,
+    affairs::{DEADLINE, STRIKE},
     clock::{Clock, LATE, Pace, Speed, WINDOW},
     command::Token,
     company::CompanyId,
     config::TICK_SECONDS,
     country::SEED,
+    erase::Hold,
     finance::{MONTH, Reply},
+    logo::Logos,
     save::{Slot, Store},
     setup::Setup,
 };
@@ -91,6 +93,10 @@ impl Door {
     pub fn latest(&self) -> Option<Arc<Snapshot>> {
         self.shared.latest.lock().unwrap().clone()
     }
+
+    pub fn logos(&self) -> &Arc<Logos> {
+        &self.shared.logos
+    }
 }
 
 fn enqueue(requests: &SyncSender<Request>, request: Request) -> Result<(), Phrase> {
@@ -107,6 +113,7 @@ struct Shared {
     /// Кадров с последней подстройки «Максимума» и сколько из них дольше [`LATE`].
     frames: AtomicU32,
     late: AtomicU32,
+    logos: Arc<Logos>,
 }
 
 impl Shared {
@@ -127,6 +134,8 @@ pub struct Simulation {
     events: Mutex<Receiver<Event>>,
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
+    /// Пока партия открыта, удалить её нельзя.
+    _hold: Hold,
 }
 
 impl Simulation {
@@ -152,7 +161,12 @@ impl Simulation {
     ) -> std::io::Result<Self> {
         let (requests, rx) = mpsc::sync_channel(128);
         let (tx, events) = mpsc::channel();
-        let shared = Arc::new(Shared::default());
+        let logos = Arc::new(Logos::stored(store.path(slot).with_extension("logos")));
+        let hold = store.hold(slot);
+        let shared = Arc::new(Shared {
+            logos: logos.clone(),
+            ..Shared::default()
+        });
         let output = shared.clone();
         let thread = thread::Builder::new()
             .name("di-economy".into())
@@ -164,7 +178,10 @@ impl Simulation {
                 let map = country.clone();
                 let result = match new {
                     Some(_) => Ok(None),
-                    None => block_on(io.spawn(async move { folder.load(slot, &map) })),
+                    None => block_on(io.spawn(async move {
+                        logos.load();
+                        folder.load(slot, &map)
+                    })),
                 };
                 let (game, recovered) = match result {
                     Ok(Some(save)) => (save.game, save.recovered),
@@ -177,8 +194,9 @@ impl Simulation {
                         return;
                     }
                 };
-                // клетки городов ботов создаются сразу, а не посреди первого дня
-                if !game.world.bots.is_empty() {
+                // клетки городов ботов создаются сразу, а не посреди первого дня; после победы ботов
+                // может не быть, но их место займут корпорации
+                if !game.world.bots.is_empty() || game.world.setup.bots.total() > 0 {
                     country.prepare(ComputeTaskPool::get(), &crate::bots::CITIES);
                 }
                 let mut worker = Worker {
@@ -198,6 +216,7 @@ impl Simulation {
             events: Mutex::new(events),
             shared,
             thread: Some(thread),
+            _hold: hold,
         })
     }
 
@@ -218,6 +237,11 @@ impl Simulation {
 
     fn enqueue(&self, request: Request) -> Result<(), Phrase> {
         enqueue(&self.requests, request)
+    }
+
+    /// Логотипы компаний этой партии.
+    pub fn logos(&self) -> &Arc<Logos> {
+        &self.shared.logos
     }
 
     pub(crate) fn door(&self) -> Door {
@@ -252,6 +276,7 @@ impl Drop for Simulation {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
+        self.shared.logos.write();
     }
 }
 
@@ -261,8 +286,12 @@ const AUTOSAVE: Duration = Duration::from_secs(10);
 /// В игре по сети скорость задаёт хозяин, поэтому на ответ на ивент игроку даётся не меньше 40
 /// настоящих секунд. Ещё секунда — на дорогу снимка и ответа.
 const ANSWER_TIME: Duration = Duration::from_secs(41);
+/// Столько же настоящего времени — на защиту от скупки: надо успеть собрать деньги.
+const DEFENCE_TIME: Duration = Duration::from_secs(120);
+/// Скупка в списке ожиданий; номера ивентов до этого не доходят.
+const BID: u32 = u32::MAX;
 
-/// Когда игроки сетевой партии увидели свои ивенты.
+/// Когда игроки сетевой партии увидели свои ивенты и скупку своей компании.
 #[derive(Default)]
 struct Patience(BTreeMap<(CompanyId, u32), Instant>);
 
@@ -278,7 +307,16 @@ impl Patience {
             if company.away {
                 continue;
             }
-            for open in &mut company.affairs.open {
+            let mut bids = game.world.rivalry.bids.iter_mut();
+            if let Some(bid) = bids.find(|b| b.target == player) {
+                let since = self.0.get(&(player, BID)).copied().unwrap_or(now);
+                seen.insert((player, BID), since);
+                let left = DEFENCE_TIME.saturating_sub(now - since).as_secs_f64() / TICK_SECONDS;
+                bid.ends = bid.ends.max(next + left.ceil() as u32);
+            }
+            // забастовка кончается сама: её дни здесь не отодвинуть
+            let open = company.affairs.open.iter_mut();
+            for open in open.filter(|o| o.event != STRIKE) {
                 let key = (player, open.id);
                 let since = self.0.get(&key).copied().unwrap_or(now);
                 seen.insert(key, since);

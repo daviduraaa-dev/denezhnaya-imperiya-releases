@@ -7,6 +7,7 @@ use bevy::{
 };
 use di_core::{
     command::Token,
+    naming::NAME,
     net::{self, Found},
 };
 use di_lang::{Key, Phrase, phrase, tr};
@@ -86,6 +87,8 @@ pub(super) enum Field {
     Name,
     Address,
     Code,
+    /// Название своей компании.
+    Company,
 }
 
 #[derive(Default)]
@@ -111,6 +114,7 @@ impl Network {
             Field::Name => &mut self.profile.name,
             Field::Address => &mut self.profile.address,
             Field::Code => &mut self.code,
+            Field::Company => unreachable!("название — в `Draft`"),
         }
     }
 }
@@ -120,6 +124,7 @@ fn limit(field: Field) -> usize {
         Field::Name => 20,
         Field::Address => 60,
         Field::Code => 9,
+        Field::Company => NAME,
     }
 }
 
@@ -135,17 +140,25 @@ pub(super) fn typing(
         return;
     };
     for key in input.read().filter(|k| k.state == ButtonState::Pressed) {
-        let text = lobby.network.text(field);
-        let before = text.len();
-        if key.key_code == KeyCode::Backspace {
+        let erase = key.key_code == KeyCode::Backspace;
+        let typed = key.text.as_deref().unwrap_or_default();
+        let typed: String = typed.chars().filter(|c| !c.is_control()).collect();
+        if !erase && typed.is_empty() {
+            continue;
+        }
+        let lobby = &mut *lobby;
+        let text = match field {
+            // название по умолчанию набранное заменяет целиком
+            Field::Company => lobby.company.name.get_or_insert_default(),
+            field => lobby.network.text(field),
+        };
+        if erase {
             text.pop();
-        } else if let Some(typed) = &key.text {
+        } else {
             let free = limit(field).saturating_sub(text.chars().count());
-            text.extend(typed.chars().filter(|c| !c.is_control()).take(free));
+            text.extend(typed.chars().take(free));
         }
-        if text.len() != before {
-            lobby.dirty = true;
-        }
+        lobby.dirty = true;
     }
 }
 
@@ -192,8 +205,14 @@ pub(super) fn shown(found: &[Found]) -> usize {
     found.len().min(SHOWN)
 }
 
-impl screen::Layout {
-    fn field(&mut self, p: &mut ChildSpawnerCommands, field: Field, name: String, text: &str) {
+impl screen::Layout<'_> {
+    pub(super) fn field(
+        &mut self,
+        p: &mut ChildSpawnerCommands,
+        field: Field,
+        name: String,
+        text: &str,
+    ) {
         let text = if text.is_empty() {
             tr!("введите здесь")
         } else {
@@ -241,6 +260,12 @@ impl screen::Layout {
         }
         self.field(p, Field::Address, tr!("Адрес"), &network.profile.address);
         self.field(p, Field::Code, tr!("Код входа"), &network.code);
+        let company = &lobby.company;
+        let name = tr!(
+            "Компания     {name}",
+            name = company.shown(&network.profile)
+        );
+        self.with_logo(p, Action::Company, &company.logo, name);
         self.button(p, Action::Join, tr!("Войти"), true);
         self.button(p, Action::Page(Page::Friends), tr!("Назад"), false);
     }

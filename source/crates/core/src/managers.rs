@@ -25,6 +25,7 @@ use crate::format::money;
 use crate::products::Product;
 use crate::research::generation_effects;
 use crate::rules::{haulier_for, own_hauliers, port_price, transport_cost, travel_days, trip_cost};
+use crate::spirit::{self, Deed, Reason};
 use crate::units::UnitKind;
 
 #[derive(Debug)]
@@ -66,8 +67,8 @@ keyed_table! {
         },
         Staff = "staff" => RoleDef {
             name: Key("Кадровик"),
-            does: Key("Держит зарплаты отделов вровень со средней по городу. Где не хватает людей и свободных рук в городе нет, платит больше, потом возвращает обычную."),
-            leaves: Key("Отделы не открывает и не закрывает, их уровни не меняет."),
+            does: Key("Держит зарплаты отделов вровень со средней по городу. Где не хватает людей и свободных рук в городе нет, платит больше, потом возвращает обычную. Следит за рабочим духом: отвечает на просьбы сотрудников, даёт премии и праздники там, где дух низкий."),
+            leaves: Key("Выходных не даёт, потому что предприятие стояло бы. Если денег на забастовку не хватает, решаете вы. Отделы не открывает и не закрывает, их уровни не меняет."),
             share: 0.005,
             every: 5,
         },
@@ -128,6 +129,7 @@ keyed_table! {
         SalaryFrom = "salaryfrom" => limit("Обычная зарплата, % от средней", Role::Staff, (65.0, 100.0, 300.0), &[80.0, 100.0, 120.0, 140.0]),
         SalaryTo = "salaryto" => limit("Потолок зарплаты, % от средней", Role::Staff, (65.0, 130.0, 300.0), &[100.0, 130.0, 160.0, 200.0]),
         Fare = "fare" => limit("Самый быстрый не дороже, % от обычной цены", Role::Logistics, (0.0, 0.0, 1000.0), &[0.0, 100.0, 150.0, 250.0]),
+        Spirit = "spirit" => limit("На рабочий дух, $ в месяц", Role::Staff, (0.0, 10_000.0, 1e9), &[0.0, 5000.0, 20_000.0, 100_000.0]),
     }
 }
 
@@ -174,6 +176,13 @@ pub enum What {
         was: (f64, u32),
         now: (f64, u32),
     },
+    /// Поднял дух предприятия: каким он был, во что обошлось и что сильнее всего мешало.
+    Spirit {
+        deed: Deed,
+        was: f64,
+        cost: f64,
+        why: Option<Reason>,
+    },
 }
 
 impl What {
@@ -181,7 +190,7 @@ impl What {
         match self {
             Self::Supplier { .. } => Role::Buyer,
             Self::Price { .. } => Role::Prices,
-            Self::Salary { .. } => Role::Staff,
+            Self::Salary { .. } | Self::Spirit { .. } => Role::Staff,
             Self::Carrier { .. } => Role::Logistics,
         }
     }
@@ -209,6 +218,32 @@ pub struct Managers {
     limits: [f64; Limit::COUNT],
     /// От старых к новым.
     pub log: Vec<Decision>,
+    /// Сколько ушло на рабочий дух в этом месяце, $.
+    spirit: f64,
+}
+
+/// [`Managers`] партий версий 7 и 8: без предела и расходов на рабочий дух.
+#[derive(Deserialize)]
+pub(crate) struct OldManagers {
+    hired: [Option<Manager>; Role::COUNT],
+    limits: [f64; Limit::COUNT - 1],
+    log: Vec<Decision>,
+}
+
+impl From<OldManagers> for Managers {
+    fn from(old: OldManagers) -> Self {
+        let mut managers = Self {
+            hired: old.hired,
+            log: old.log,
+            ..Self::default()
+        };
+        managers.limits[..old.limits.len()].copy_from_slice(&old.limits);
+        // уже нанятый кадровик не тратит деньги на то, о чём игрок ещё не знает
+        if managers.get(Role::Staff).is_some() {
+            managers.limits[Limit::Spirit.index()] = 0.0;
+        }
+        managers
+    }
 }
 
 impl Default for Managers {
@@ -217,11 +252,21 @@ impl Default for Managers {
             hired: [None; Role::COUNT],
             limits: std::array::from_fn(|i| Limit::ALL[i].def().default),
             log: Vec::new(),
+            spirit: 0.0,
         }
     }
 }
 
 impl Managers {
+    /// Сколько ушло на рабочий дух в этом месяце, $.
+    pub fn spirit_spent(&self) -> f64 {
+        self.spirit
+    }
+
+    pub(crate) fn spend_on_spirit(&mut self, amount: f64) {
+        self.spirit += amount;
+    }
+
     pub fn get(&self, role: Role) -> Option<&Manager> {
         self.hired[role.index()].as_ref()
     }
@@ -255,6 +300,7 @@ impl Managers {
             && self.limit(Limit::SalaryFrom) <= self.limit(Limit::SalaryTo)
             && self.hired.iter().flatten().all(|m| m.paid.is_finite())
             && self.log.len() <= MAX_LOG
+            && self.spirit.is_finite()
             && self.log.iter().all(|d| match d.what {
                 What::Supplier {
                     first: Source::Firm(id),
@@ -289,12 +335,21 @@ impl Company {
     pub(crate) fn spare(&self) -> f64 {
         self.cash - self.managers.limit(Limit::Reserve)
     }
+
+    /// Сколько кадровик вправе потратить сегодня на рабочий дух, $.
+    pub(crate) fn spirit_money(&self) -> f64 {
+        let left = self.managers.limit(Limit::Spirit) - self.managers.spirit;
+        left.min(self.spare())
+    }
 }
 
 impl World {
     /// Зарплата менеджеров за день. Кому не хватает денег сверх предела, тот сегодня не работает.
     pub(crate) fn pay_managers(&mut self, id: CompanyId) {
         let company = &mut self.companies[id.index()];
+        if company.day.is_multiple_of(30) {
+            company.managers.spirit = 0.0;
+        }
         for &role in Role::ALL {
             let pay = company.manager_pay(role) / 30.0;
             let ready = company.spare() >= pay;
@@ -342,10 +397,11 @@ impl Game {
             done: 0,
             working: true,
         });
-        if role == Role::Affairs {
-            self.world.manage(id);
-        } else {
+        if role != Role::Affairs {
             self.review(country, id, role);
+        }
+        if matches!(role, Role::Affairs | Role::Staff) {
+            self.world.manage(id);
         }
         let done = self.company().managers.get(role).map_or(0, |m| m.done);
         Ok(match done {
@@ -404,7 +460,7 @@ impl Game {
         }
     }
 
-    fn review(&mut self, country: &Country, id: CompanyId, role: Role) {
+    pub(crate) fn review(&mut self, country: &Country, id: CompanyId, role: Role) {
         let office = Office {
             id,
             country,
@@ -435,11 +491,51 @@ impl Game {
                 });
             }
         }
+        if role == Role::Staff {
+            self.cheer(country, id);
+        }
+    }
+
+    /// Кадровик поднимает дух там, где он ниже [`CHEER`] или идёт ниже.
+    fn cheer(&mut self, country: &Country, id: CompanyId) {
+        let company = &self.world.companies[id.index()];
+        let cities = &self.world.cities;
+        let day = cities.day;
+        for help in company.cheer(country, cities, CHEER, company.spirit_money()) {
+            let company = &self.world.companies[id.index()];
+            let Some(b) = company.building(help.building) else {
+                continue;
+            };
+            let kind = b.kind;
+            let what = What::Spirit {
+                deed: help.deed,
+                was: b.spirit.value,
+                cost: help.cost,
+                why: help.why,
+            };
+            let done = self.encourage(country, id, help.building, help.deed);
+            if done.is_err() {
+                continue;
+            }
+            let managers = &mut self.world.companies[id.index()].managers;
+            managers.spend_on_spirit(help.cost);
+            managers.record(Decision {
+                day,
+                at: UnitRef {
+                    building: help.building,
+                    slot: 0,
+                },
+                building: kind,
+                what,
+            });
+        }
     }
 }
 
 /// Ради меньшей выгоды поставщика и перевозчика не меняют.
 const WORTH: f64 = 0.95;
+/// Ниже этого духа кадровик вмешивается: чуть раньше, чем люди начнут работать медленнее.
+const CHEER: f64 = spirit::LOW + 3.0;
 /// Шаг цены торгового зала.
 const PRICE_STEP: f64 = 0.05;
 
@@ -499,11 +595,14 @@ impl Office<'_> {
 
     /// Работающие отделы и их города.
     fn units(&self) -> impl Iterator<Item = (&OwnedBuilding, CityId, UnitRef, &Unit)> {
-        let buildings = self.company.buildings.iter().filter(|b| !b.stored);
+        // по стоящему предприятию о ценах и закупках судить нельзя
+        let working = |b: &&OwnedBuilding| !b.stored && !b.spirit.idle();
+        let buildings = self.company.buildings.iter().filter(working);
         let places = buildings.filter_map(|b| Some((b, self.country.city_of(b.plot)?)));
         places.flat_map(|(b, city)| b.units().map(move |(at, u)| (b, city, at, u)))
     }
 
+    /// Обычная мощность: забастовка и выходной пройдут, решать по ним нечего.
     fn capacity(&self, unit: &Unit) -> f64 {
         let (stats, studied) = (&self.company.stats, &self.company.studied);
         unit.kind
@@ -734,9 +833,10 @@ impl Office<'_> {
         let cap = self.limit(Limit::PriceCap) / 100.0;
         let fleets = self.world.open_fleets(self.country);
         let mut plans = Vec::new();
-        for (_, city, at, unit) in self.units().filter(|(.., u)| u.kind == UnitKind::Retail) {
+        for (b, city, at, unit) in self.units().filter(|(.., u)| u.kind == UnitKind::Retail) {
             let count = unit.products().count().max(1) as f64;
-            let served = (self.capacity(unit) / count).floor();
+            // с тем духом, с каким сегодня и торговали
+            let served = (self.capacity(unit) * b.spirit.pace() / count).floor();
             for sale in &unit.report.sales {
                 let product = sale.product;
                 let Some(lot) = unit.stock.get(product) else {

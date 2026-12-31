@@ -6,6 +6,9 @@
 //! `--demo-accounts` — вклады, кредиты и свой банк, партия из примера `bank_save`.
 //! `--demo-business` — окно «Бизнес»: цепочка «пшеница → мука → хлеб → магазин» руками и жилой дом.
 //! `--demo-managers` — окно «Менеджеры», партия из примера `managers_save`.
+//! `--demo-spirit` — рабочий дух, партия из примера `spirit_save`.
+//! `--demo-bid`, `--demo-victory`, `--demo-ruin` — скупка вашей компании, победа и разорение, партии
+//! из примера `rivals_save`.
 //! `--demo-film` — игра для ролика (`film.rs`), партия из примера `event_save`.
 //! `--demo-prospect` — разведка и слой «Недра», партия из примера `prospect_save`.
 //! Партия пишется во временную папку, если не задан `--saves`.
@@ -25,8 +28,9 @@ use di_core::{
     Building, CityId, Command, Game, Product, UnitKind,
     clock::Speed,
     finance::{Npc, Stock},
-    managers::{Limit, Role},
+    managers::{Limit, Role, What},
     rules,
+    spirit::Deed,
 };
 
 use super::city_of_character;
@@ -63,6 +67,14 @@ impl Plugin for DemoPlugin {
             app.insert_resource(Script(EVENTS));
         } else if std::env::args().any(|a| a == "--demo-managers") {
             app.insert_resource(Script(MANAGERS));
+        } else if std::env::args().any(|a| a == "--demo-spirit") {
+            app.insert_resource(Script(SPIRIT));
+        } else if std::env::args().any(|a| a == "--demo-bid") {
+            app.insert_resource(Script(BID));
+        } else if std::env::args().any(|a| a == "--demo-victory") {
+            app.insert_resource(Script(VICTORY));
+        } else if std::env::args().any(|a| a == "--demo-ruin") {
+            app.insert_resource(Script(RUIN));
         } else if std::env::args().any(|a| a == "--demo-film") {
             app.insert_resource(Script(FILM));
         } else {
@@ -190,10 +202,14 @@ const SCRIPT: &[Step] = {
         Click("Купить 1 000 000"),
         See("Не вышло"),
         Shot("9-refused"),
+        // список бумаг длиннее окна: облигации ниже, указатель — над списком
+        Click("Уральская сталь"),
+        Wheel(-30.0),
         Click("Купить: 12 мес."),
         Until("куплены ОФЗ", |g, _| {
             g.company().portfolio.ofz.len() == 1
         }),
+        Wheel(30.0),
         Click("Портфель"),
         Shot("10-portfolio"),
         Click("Продать по рынку"),
@@ -715,6 +731,82 @@ const EVENTS: &[Step] = {
     ]
 };
 
+/// Компанию игрока скупают: окно, отсрочка, кнопка слева, выкуп пакета и список соперников.
+const BID: &[Step] = {
+    use Step::*;
+    &[
+        See("Вашу компанию скупают"),
+        City,
+        Shot("1-bid"),
+        Click("Решить позже"),
+        Gone("Решить позже"),
+        See("Скупка\n"),
+        Click("Сводки\nR"),
+        Click("Соперники"),
+        See("Как победить"),
+        Shot("2-rivals"),
+        Key(KeyCode::Escape),
+        Click("Скупка\n"),
+        Click("Отбиться за "),
+        Until("скупка отбита", |g, _| {
+            g.world.rivalry.bids.is_empty() && g.world.rivalry.truces.len() == 1
+        }),
+        See("отбилась от"),
+        Shot("3-repelled"),
+        Click("Банк\nB"),
+        Click("Биржа"),
+        Click("Северный ветер"),
+        See("Поглотить компанию"),
+        Shot("4-paper"),
+        Field(1),
+        Wheel(-6.0),
+        Wait(9.0),
+        Shot("5-takeover"),
+    ]
+};
+
+/// Последний соперник поглощён: экран победы и продолжение игры.
+const VICTORY: &[Step] = {
+    use Step::*;
+    &[
+        City,
+        See("Соперников не осталось"),
+        Shot("1-victory"),
+        Until(
+            "победа записана, время стоит",
+            |g, _| {
+                g.world.rivalry.winners == [g.player] && g.speed == di_core::clock::Speed::Paused
+            },
+        ),
+        Click("Продолжить игру"),
+        Gone("Соперников не осталось"),
+        Until("время снова идёт", |g, _| {
+            g.world.rivalry.recaps.is_empty() && g.speed == di_core::clock::Speed::Normal
+        }),
+        Shot("2-continued"),
+        Click("Сводки\nR"),
+        Click("Соперники"),
+        See("Кого уже нет"),
+        Shot("3-rivals"),
+    ]
+};
+
+/// Соперник и игрок разоряются в один день: карточка, экран и новая компания в той же партии.
+const RUIN: &[Step] = {
+    use Step::*;
+    &[
+        City,
+        See("Ваша компания закрыта"),
+        Shot("1-ruin"),
+        Click("Начать заново"),
+        Gone("Ваша компания закрыта"),
+        Until("новая компания с деньгами", |g, _| {
+            g.company().cash > 4e5 && g.world.rivalry.recaps.is_empty()
+        }),
+        Shot("2-again"),
+    ]
+};
+
 /// Менеджеры: наём, пределы, журнал, увольнение, нехватка денег.
 const MANAGERS: &[Step] = {
     use Step::*;
@@ -805,6 +897,70 @@ const MANAGERS: &[Step] = {
         Key(KeyCode::KeyH),
         Gone("ждёт денег"),
         Shot("9-closed"),
+    ]
+};
+
+/// Рабочий дух: угроза и забастовка, шкала предприятия, поступки, кадровик.
+const SPIRIT: &[Step] = {
+    use Step::*;
+    &[
+        See("Угроза забастовки"),
+        City,
+        Shot("1-threat"),
+        Click("Отказать"),
+        See("Ваш ответ"),
+        Shot("2-refused"),
+        Click("Продолжить"),
+        Until("забастовка началась", |g, _| {
+            g.company().buildings[0].spirit.strike > 0
+        }),
+        See("Выполнить требования"),
+        Shot("3-strike"),
+        Click("Решить позже"),
+        Speed(di_core::clock::Speed::Paused),
+        Key(KeyCode::KeyF),
+        See("Низкий дух, предприятий"),
+        Shot("4-list"),
+        Click("№1"),
+        See("предприятие стоит"),
+        Shot("5-strike-building"),
+        Click("Ответить: "),
+        Click("Выполнить требования"),
+        See("Ваш ответ"),
+        Shot("6-agreed"),
+        Click("Продолжить"),
+        Until("забастовка кончилась", |g, _| {
+            g.company().buildings[0].spirit.strike == 0
+        }),
+        Click("Все предприятия"),
+        Click("№2"),
+        See("Выдать премию — "),
+        Shot("7-low"),
+        Click("Выдать премию — "),
+        Until("премия выдана", |g, _| {
+            g.company().buildings[1].spirit.left(Deed::Bonus) > 0
+        }),
+        See("Ещё действует"),
+        Shot("8-bonus"),
+        Key(KeyCode::Escape),
+        Key(KeyCode::KeyH),
+        Click("Кадровик"),
+        See("На рабочий дух"),
+        Pick("Нанять"),
+        Until("кадровик нанят", |g, _| hired(g, Role::Staff)),
+        Speed(di_core::clock::Speed::Octuple),
+        Until("кадровик поднял дух", |g, _| {
+            let mut log = g.company().managers.log.iter();
+            log.any(|d| matches!(d.what, What::Spirit { .. }))
+        }),
+        Speed(di_core::clock::Speed::Paused),
+        See("рабочий дух был"),
+        Shot("9-manager"),
+        Key(KeyCode::Escape),
+        Key(KeyCode::KeyN),
+        Click("Моя компания"),
+        See("Забастовка"),
+        Shot("10-news"),
     ]
 };
 

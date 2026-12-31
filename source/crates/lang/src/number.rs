@@ -176,12 +176,16 @@ pub fn date(day: u32) -> Date {
 impl fmt::Display for Date {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         let (year, month, day) = (1990 + self.0 / 360, self.0 % 360 / 30 + 1, self.0 % 30 + 1);
-        let out = match current() {
-            Lang::Ru | Lang::Long => format!("{day:02}.{month:02}.{year}"),
-            Lang::En => format!("{month:02}/{day:02}/{year}"),
-            _ => format!("{day:02}/{month:02}/{year}"),
-        };
-        f.pad(&out)
+        f.pad(&calendar(year, month, day))
+    }
+}
+
+/// Дата настоящего календаря, как её пишут на языке игрока.
+pub fn calendar(year: u32, month: u32, day: u32) -> String {
+    match current() {
+        Lang::Ru | Lang::Long => format!("{day:02}.{month:02}.{year}"),
+        Lang::En => format!("{month:02}/{day:02}/{year}"),
+        _ => format!("{day:02}/{month:02}/{year}"),
     }
 }
 

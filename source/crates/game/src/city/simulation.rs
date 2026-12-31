@@ -7,14 +7,18 @@ use crate::{
 };
 use bevy::{prelude::*, window::PrimaryWindow};
 use di_core::{
-    Command as Action,
+    Command as Action, CompanyId,
     clock::Speed,
     command::Location,
+    logo::{Logo, Logos},
+    naming,
     net::{Client, Host, Lines, Place, Status},
     save::{Slot, Store},
     simulation::{Event, Simulation, Snapshot},
 };
-use di_game::lobby::{Friends, Lobby, Play, Preferences, Profile, local_only, saves_folder};
+use di_game::lobby::{
+    Friends, Identity, Lobby, Play, Preferences, Profile, local_only, saves_folder,
+};
 use di_lang::{Key, Phrase, num, phrase, tr};
 use std::{
     collections::VecDeque,
@@ -119,6 +123,8 @@ impl SaveState {
 pub struct Session {
     party: Party,
     sounds: Mutex<VecDeque<Outcome>>,
+    /// Название и логотип, которые гость ещё не сообщил хозяину.
+    company: Mutex<Option<Identity>>,
 }
 
 /// Своя партия (и, если открыта, сервер для друзей) или партия хозяина по сети.
@@ -136,6 +142,7 @@ impl Session {
         Self {
             party,
             sounds: Mutex::default(),
+            company: Mutex::default(),
         }
     }
 
@@ -174,6 +181,42 @@ impl Session {
         match sent {
             Ok(()) => sounds.push_back(sound),
             Err(e) => warn!("{e}"),
+        }
+    }
+
+    /// Логотипы компаний этой партии.
+    pub fn logos(&self) -> &Arc<Logos> {
+        match &self.party {
+            Party::Own { simulation, .. } => simulation.logos(),
+            Party::Guest(client) => client.logos(),
+        }
+    }
+
+    /// Сменить логотип своей компании `me`.
+    pub fn set_logo(&self, me: CompanyId, logo: Logo) -> Result<(), Phrase> {
+        match &self.party {
+            Party::Own { simulation, .. } => simulation.logos().set(me, logo),
+            Party::Guest(client) => client.set_logo(&logo)?,
+        }
+        Ok(())
+    }
+
+    /// Гость вошёл: новая компания получает выбранные название и логотип, прежняя — остаётся
+    /// какой была.
+    fn introduce(&self, snapshot: &Snapshot) {
+        let Some(chosen) = self.company.lock().unwrap().take() else {
+            return;
+        };
+        let me = snapshot.game.player;
+        if self.logos().chosen(me).is_none()
+            && let Err(e) = self.set_logo(me, chosen.logo)
+        {
+            warn!("{e}");
+        }
+        if naming::is_default(snapshot.game.company())
+            && let Some(name) = chosen.name
+        {
+            self.send(Action::Rename(name));
         }
     }
 
@@ -294,7 +337,8 @@ fn start(
         let me = Profile::read();
         match Client::connect(address, &me.name, me.token, code, country.0.clone()) {
             Ok(client) => {
-                let session = Session::new(Party::Guest(client));
+                let mut session = Session::new(Party::Guest(client));
+                session.company = Mutex::new(play.and_then(|p| p.company.clone()));
                 if let Some(prefs) = prefs {
                     session.send(Action::Vsync(prefs.vsync && Vsync::from_args().0));
                 }
@@ -325,6 +369,14 @@ fn start(
     )
     .expect("Не удалось запустить экономику");
     let mut session = Session::own(simulation);
+    // до сервера и записи: друзья и ячейка сразу видят выбранное
+    if let Some(company) = play.as_ref().and_then(|p| p.company.clone()) {
+        // в новой партии игрок — всегда первая компания
+        session.logos().set(CompanyId(0), company.logo);
+        if let Some(name) = company.name {
+            session.send(Action::Rename(name));
+        }
+    }
     if friends == Friends::Host
         && let Err(e) = session.open(&Profile::read().host_name())
     {
@@ -421,6 +473,7 @@ fn poll(
             cash = di_core::format::money(snapshot.game.company().cash),
             speed
         );
+        session.introduce(&snapshot);
         current.0 = Some(snapshot);
     }
     while let Some(event) = session.event() {
@@ -445,6 +498,10 @@ fn poll(
             Event::Reply(Err(e)) => {
                 window.title = tr!("Денежная империя — {reason}", reason = &e);
                 error!("{e}");
+                // лента сообщений не дождётся конца загрузки, а строка под верхней панелью останется
+                if naming::is_refusal(&e) {
+                    state.info = e.clone();
+                }
                 replies.write(ActionReply(Err(e)));
             }
             Event::Saved(Err(e)) => {

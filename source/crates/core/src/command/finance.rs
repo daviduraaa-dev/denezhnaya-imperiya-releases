@@ -30,6 +30,10 @@ pub enum Finance {
     BuyBond(CompanyId, f64),
     Option(Stock, OptionKind, f64, u32, u32),
     RepayMargin(f64),
+    /// Объявить скупку компании: цена за акцию.
+    Bid(CompanyId, f64),
+    /// Отбиться от скупки: выкупить пакет покупателя по его цене.
+    Repel,
 }
 
 impl Game {
@@ -68,6 +72,8 @@ impl Game {
                 w.buy_option(id, stock, kind, multiple, days, count)
             }
             RepayMargin(amount) => w.repay_margin(id, amount),
+            Bid(target, price) => w.open_bid(id, target, price),
+            Repel => w.repel_bid(id),
         }
     }
 }

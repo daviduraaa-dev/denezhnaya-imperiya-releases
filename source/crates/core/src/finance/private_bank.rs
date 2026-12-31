@@ -242,7 +242,7 @@ impl Company {
         vault.today = BankReport::default();
         // доля работы, на которую хватает людей и уровня отдела
         let served = |work: f64, unit: &Unit| {
-            work * unit.staffing() * (1.0 + 0.15 * (f64::from(unit.level) - 1.0))
+            work * building.effort(unit) * (1.0 + 0.15 * (f64::from(unit.level) - 1.0))
         };
         let mut shortage = 0.0;
         if let Some((rate, unit)) = desks.deposits {
@@ -318,7 +318,7 @@ impl Company {
 }
 
 /// Имя банка для вкладчиков и заёмщиков.
-fn bank_name(owner: &Company) -> Phrase {
+pub(crate) fn bank_name(owner: &Company) -> Phrase {
     phrase!("Банк «{owner}»", owner = &owner.name)
 }
 
@@ -416,7 +416,7 @@ impl World {
         bank_offers(country, &self.companies)
     }
 
-    fn vault(&mut self, account: AccountId) -> Option<&mut Vault> {
+    pub(crate) fn vault(&mut self, account: AccountId) -> Option<&mut Vault> {
         let owner = self.companies.get_mut(account.owner.index())?;
         owner.building_mut(account.building)?.vault.as_deref_mut()
     }

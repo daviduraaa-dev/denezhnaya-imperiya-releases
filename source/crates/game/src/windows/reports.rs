@@ -30,6 +30,7 @@ pub enum Tab {
     Profit,
     Places,
     Goods,
+    Rivals,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -492,8 +493,18 @@ fn title(b: &Business) -> String {
 }
 
 pub fn contents(country: &Country, game: &Game, state: &State) -> Contents {
-    let view = View::new(country, game, state);
     let mut left = head(country, game, state);
+    if state.tab == Tab::Rivals {
+        // дни и города к соперникам не относятся
+        left.truncate(1);
+        let shown = super::rivalry::rivals(game);
+        left.extend(shown.left);
+        return Contents {
+            left,
+            right: shown.right,
+        };
+    }
+    let view = View::new(country, game, state);
     let right = match state.tab {
         Tab::Profit => {
             profit(&view, state, &mut left);
@@ -509,6 +520,7 @@ pub fn contents(country: &Country, game: &Game, state: &State) -> Contents {
             goods(&view, state, &mut left);
             who(country, game, state)
         }
+        Tab::Rivals => unreachable!("показано выше"),
     };
     Contents { left, right }
 }
@@ -541,6 +553,7 @@ fn head(country: &Country, game: &Game, state: &State) -> Vec<Line> {
             tab(tr!("Прибыль"), Tab::Profit),
             tab(tr!("Предприятия"), Tab::Places),
             tab(tr!("Товары"), Tab::Goods),
+            tab(tr!("Соперники"), Tab::Rivals),
         ]),
         Line::Row(vec![days(7), days(30), days(90), city]),
     ]
@@ -753,6 +766,7 @@ fn place(view: &View, state: &State) -> Vec<Line> {
             out.push(Line::Heading(tr!("Наименее прибыльное")));
             out.push(Line::Text(super::pair(title(b), money(b.flow.profit()))));
         }
+        super::spirit::overview(&mut out, view.game);
         if !list.is_empty() {
             out.push(Line::Note(tr!(
                 "Нажмите на предприятие — покажу его график и товары."
@@ -782,6 +796,8 @@ fn place(view: &View, state: &State) -> Vec<Line> {
         Line::Good(tr!("Прибыль {sum}", sum = line))
     });
     let id = b.id;
+    let own = view.game.company().building(id);
+    out.extend(own.and_then(super::spirit::line));
     out.push(profit_graph(view, 80.0, move |d| {
         let i = d.places.binary_search_by_key(&id, |p| p.building);
         i.map_or(0.0, |i| Flow::of(&d.places[i]).profit())

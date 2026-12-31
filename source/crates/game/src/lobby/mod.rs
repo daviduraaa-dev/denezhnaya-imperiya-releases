@@ -1,9 +1,12 @@
 //! Лаунчер и меню используют одни настройки экрана, разные исполняемые файлы.
 //! До выбора ячейки экономика не запускается и сохранения не меняются.
+mod company;
+mod erase;
 mod friends;
 mod screen;
 mod slots;
 mod updates;
+use company::Next;
 use screen::launcher;
 
 use bevy::{
@@ -13,6 +16,8 @@ use bevy::{
 };
 use di_core::{
     Country,
+    logo::Logo,
+    net,
     save::Slot,
     settings::{MUSIC, SFX},
     setup::{self, Frequency, Lineup, Mode, Setup},
@@ -28,6 +33,7 @@ use std::{
 };
 
 mod finish;
+pub use company::{Identity, Picking, pick, picked};
 pub use finish::{Feedback, button_finish};
 pub use friends::{Friends, Profile, local_only};
 pub use screen::HELP;
@@ -359,6 +365,8 @@ pub struct Play {
     /// Настройки новой партии; при продолжении не используются.
     pub setup: Setup,
     pub friends: Friends,
+    /// Название и логотип новой компании; `None` — партия продолжается.
+    pub company: Option<Identity>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -369,6 +377,10 @@ enum Page {
     /// «Как играть».
     Help,
     Load,
+    /// «Удалить партию?»
+    Erase,
+    /// Название и логотип.
+    Company,
     /// Новая партия: «По умолчанию» или «Свои настройки».
     Setup,
     Custom,
@@ -393,6 +405,18 @@ enum Action {
     Run,
     New,
     Select(Slot),
+    /// Спросить, удалить ли партию.
+    AskErase(Slot),
+    Erase,
+    /// Название и логотип для чужой партии.
+    Company,
+    /// Название набрано, логотип выбран.
+    Named,
+    /// Готовый значок и его цвет.
+    Icon(u8),
+    Tint(u8),
+    /// Свой логотип из файла.
+    Upload,
     /// Следующая страница списка партий.
     Sheet,
     Pref(Pref),
@@ -423,6 +447,15 @@ enum Action {
 }
 
 impl Action {
+    /// Клетки выбора: стрелки вверх и вниз проходят их ряды целиком, влево и вправо — по одной.
+    fn group(self) -> Option<u8> {
+        match self {
+            Self::Icon(_) => Some(0),
+            Self::Tint(_) => Some(1),
+            _ => None,
+        }
+    }
+
     /// Значение меняется стрелками влево и вправо.
     fn adjustable(self) -> bool {
         matches!(
@@ -524,6 +557,10 @@ pub struct Lobby {
     /// Капитал ботов такой же, как у игрока.
     same_cash: bool,
     network: friends::Network,
+    company: company::Draft,
+    erase: Option<erase::Erase>,
+    /// Список партий пора прочитать.
+    rescan: bool,
     /// Обновление игры; есть только в лаунчере.
     updates: Option<updates::Updates>,
 }
@@ -544,6 +581,9 @@ impl Lobby {
             setup: Setup::default(),
             same_cash: true,
             network: friends::Network::read(),
+            company: company::Draft::read(),
+            erase: None,
+            rescan: true,
             updates: None,
         }
     }
@@ -567,6 +607,11 @@ impl Lobby {
         self.launcher.is_none() && self.catalog.is_none()
     }
 
+    /// Список партий пора прочитать; отвечает так один раз.
+    pub fn due_scan(&mut self) -> bool {
+        self.launcher.is_none() && std::mem::take(&mut self.rescan)
+    }
+
     fn can_run(&self) -> bool {
         self.launcher == Some(Title::Empire) && self.page == Page::Home
     }
@@ -581,7 +626,27 @@ impl Lobby {
         self.catalog.as_ref().is_some_and(|c| c.sheets() > 1)
     }
 
+    /// Куда ведут Esc и «Назад».
+    fn before(&self) -> Page {
+        match self.page {
+            Page::Custom => Page::Setup,
+            Page::Setup => Page::Company,
+            Page::Join => Page::Friends,
+            Page::Erase => Page::Load,
+            Page::Company => match self.company.next {
+                Next::Setup => Page::Home,
+                Next::Host => Page::Friends,
+                Next::Join => Page::Join,
+            },
+            _ => Page::Home,
+        }
+    }
+
     fn go(&mut self, page: Page) {
+        if page == Page::Join {
+            // от этого зависит название по умолчанию
+            self.company.next = Next::Join;
+        }
         self.page = page;
         self.selected = 0;
         self.message = None;
@@ -601,6 +666,7 @@ impl Plugin for LobbyPlugin {
         app.add_plugins(crate::icon::IconPlugin)
             .insert_resource(prefs)
             .insert_resource(Spoken(prefs.language))
+            .init_resource::<crate::logo::LogoImages>()
             .add_message::<Chosen>()
             .add_message::<bevy::input::keyboard::KeyboardInput>()
             .add_systems(PreUpdate, fit_ui)
@@ -614,6 +680,8 @@ impl Plugin for LobbyPlugin {
                 Update,
                 (
                     slots::receive,
+                    company::receive,
+                    erase::receive,
                     friends::search,
                     friends::typing,
                     interact,
@@ -665,14 +733,16 @@ fn play(
     commands: &mut Commands,
     lobby: &mut Lobby,
     slot: Slot,
-    new: Option<Setup>,
+    new: Option<(Setup, Identity)>,
     friends: Friends,
 ) {
+    let (setup, company) = new.unzip();
     commands.insert_resource(Play {
         slot,
-        new_game: new.is_some(),
-        setup: new.unwrap_or_default(),
+        new_game: setup.is_some(),
+        setup: setup.unwrap_or_default(),
         friends,
+        company,
     });
     commands.remove_resource::<Lobby>();
     screen::remove(commands, lobby);
@@ -725,10 +795,24 @@ fn interact(
     if count == 0 {
         return;
     }
+    let groups: Vec<_> = buttons
+        .iter()
+        .filter_map(|b| Some((b.0.index, b.0.action.group()?)))
+        .collect();
+    let group = |index| groups.iter().find(|g| g.0 == index).map(|g| g.1);
+    let row = group(lobby.selected);
+    let mut walk = |step| {
+        loop {
+            lobby.selected = (lobby.selected + step) % count;
+            if row.is_none() || group(lobby.selected) != row {
+                break;
+            }
+        }
+    };
     if keys.just_pressed(KeyCode::ArrowUp) {
-        lobby.selected = (lobby.selected + count - 1) % count;
+        walk(count - 1);
     } else if keys.just_pressed(KeyCode::ArrowDown) || keys.just_pressed(KeyCode::Tab) {
-        lobby.selected = (lobby.selected + 1) % count;
+        walk(1);
     }
     let (mut chosen, mut clicked) = (None, lobby.selected);
     for (button, node, tr, mut feedback) in &mut buttons {
@@ -753,7 +837,12 @@ fn interact(
         keys.just_pressed(KeyCode::ArrowLeft),
         keys.just_pressed(KeyCode::ArrowRight),
     );
-    if chosen.is_none() && (left || right) {
+    if row.is_some() && (left || right) {
+        let next = lobby.selected + if left { count - 1 } else { 1 };
+        if group(next % count) == row {
+            lobby.selected = next % count;
+        }
+    } else if chosen.is_none() && (left || right) {
         let selected = buttons
             .iter()
             .map(|b| b.0)
@@ -763,12 +852,8 @@ fn interact(
             step = if left { -1 } else { 1 };
         }
     }
-    if keys.just_pressed(KeyCode::Escape) && lobby.page == Page::Custom {
-        chosen = Some(Action::Page(Page::Setup));
-    } else if keys.just_pressed(KeyCode::Escape) && lobby.page == Page::Join {
-        chosen = Some(Action::Page(Page::Friends));
-    } else if keys.just_pressed(KeyCode::Escape) && lobby.page != Page::Home {
-        chosen = Some(Action::Page(Page::Home));
+    if keys.just_pressed(KeyCode::Escape) && lobby.page != Page::Home {
+        chosen = Some(Action::Page(lobby.before()));
     }
     if lobby.launcher.is_some() {
         if keys.just_pressed(KeyCode::Digit1) {
@@ -811,8 +896,38 @@ fn interact(
         Action::New => {
             lobby.setup = Setup::default();
             lobby.same_cash = true;
-            lobby.go(Page::Setup);
+            lobby.company.next = Next::Setup;
+            lobby.go(Page::Company);
         }
+        Action::Company => {
+            lobby.go(Page::Company);
+        }
+        Action::HostNew => {
+            lobby.company.next = Next::Host;
+            lobby.go(Page::Company);
+        }
+        Action::Icon(icon) => {
+            let color = lobby.company.color;
+            lobby.company.logo = Logo::Ready { icon, color };
+            lobby.selected = clicked;
+        }
+        Action::Tint(color) => {
+            lobby.company.color = color;
+            // своей картинке цвет не нужен: он меняет только готовые значки
+            if let Logo::Ready { icon, .. } = lobby.company.logo {
+                lobby.company.logo = Logo::Ready { icon, color };
+            }
+            lobby.selected = clicked;
+        }
+        Action::Upload => {
+            lobby.company.picking.get_or_insert_with(pick);
+            lobby.selected = clicked;
+        }
+        Action::AskErase(slot) => {
+            lobby.erase = Some(erase::Erase::ask(slot));
+            lobby.go(Page::Erase);
+        }
+        Action::Erase => lobby.erase.iter_mut().for_each(erase::Erase::start),
         Action::Sheet => {
             let count = lobby.catalog.as_ref().map_or(1, Catalog::sheets);
             lobby.sheet = (lobby.sheet + 1) % count;
@@ -831,15 +946,12 @@ fn interact(
                 s
             };
             let free = lobby.catalog.as_ref().map(|c| c.free);
-            match (free, setup.checked()) {
-                (Some(slot), Ok(setup)) => {
-                    play(
-                        &mut commands,
-                        &mut lobby,
-                        slot,
-                        Some(setup),
-                        Friends::Closed,
-                    );
+            let profile = &lobby.network.profile;
+            let ready = setup.checked();
+            let ready = ready.and_then(|s| Ok((s, lobby.company.checked(profile)?)));
+            match (free, ready) {
+                (Some(slot), Ok(new)) => {
+                    play(&mut commands, &mut lobby, slot, Some(new), Friends::Closed);
                 }
                 (None, _) => lobby.go(Page::Home),
                 (_, Err(e)) => lobby.message = Some(e),
@@ -851,18 +963,34 @@ fn interact(
             lobby.selected = (clicked + 1) % count;
         }
         Action::Type(_) => lobby.selected = clicked,
-        Action::Host(_) | Action::HostNew => {
-            let free = lobby.catalog.as_ref().map(|c| c.free);
-            let (slot, new) = match action {
-                Action::Host(slot) => (Some(slot), None),
-                _ => (free, Some(Setup::default_for(Mode::Network))),
-            };
-            match (slot, lobby.network.profile.save()) {
-                (Some(slot), Ok(())) => {
-                    play(&mut commands, &mut lobby, slot, new, Friends::Host);
+        Action::Host(slot) => match lobby.network.profile.save() {
+            Ok(()) => play(&mut commands, &mut lobby, slot, None, Friends::Host),
+            Err(e) => lobby.message = Some(e),
+        },
+        Action::Named => {
+            let lobby = &mut *lobby;
+            let company = match lobby.company.accept(&lobby.network.profile) {
+                Ok(company) => company,
+                Err(e) => {
+                    lobby.message = Some(e);
+                    lobby.selected = 0;
+                    return;
                 }
-                (None, _) => lobby.go(Page::Home),
-                (_, Err(e)) => lobby.message = Some(e),
+            };
+            match lobby.company.next {
+                Next::Setup => lobby.go(Page::Setup),
+                Next::Join => lobby.go(Page::Join),
+                Next::Host => {
+                    let free = lobby.catalog.as_ref().map(|c| c.free);
+                    match (free, lobby.network.profile.save()) {
+                        (Some(slot), Ok(())) => {
+                            let new = Some((Setup::default_for(Mode::Network), company));
+                            play(&mut commands, lobby, slot, new, Friends::Host);
+                        }
+                        (None, _) => lobby.go(Page::Home),
+                        (_, Err(e)) => lobby.message = Some(e),
+                    }
+                }
             }
         }
         Action::Found(i) => {
@@ -873,7 +1001,14 @@ fn interact(
             }
         }
         Action::Join => match friends::join(&mut lobby.network) {
-            Ok(friends) => play(&mut commands, &mut lobby, Slot::FIRST, None, friends),
+            // негодное название — не повод не пускать: его поправят на странице компании
+            Ok(friends) => match lobby.company.checked(&lobby.network.profile) {
+                Ok(company) => {
+                    let new = Some((Setup::default(), company));
+                    play(&mut commands, &mut lobby, Slot::FIRST, new, friends);
+                }
+                Err(e) => lobby.message = Some(e),
+            },
             Err(e) => lobby.message = Some(e),
         },
         Action::Strong => {
@@ -1040,8 +1175,10 @@ mod tests {
     #[test]
     fn custom_setup_reaches_the_game() {
         let mut app = menu_app();
-        // Новая игра → Свои настройки
-        for k in [KeyCode::Enter, KeyCode::ArrowDown, KeyCode::Enter] {
+        // Новая игра → Ваша компания → Свои настройки
+        key(&mut app, KeyCode::Enter);
+        name_company(&mut app, "Две сосны");
+        for k in [KeyCode::ArrowDown, KeyCode::Enter] {
             key(&mut app, k);
         }
         assert_eq!(app.world().resource::<Lobby>().page, Page::Custom);
@@ -1068,6 +1205,10 @@ mod tests {
         }
         key(&mut app, KeyCode::ArrowDown);
         key(&mut app, KeyCode::Enter);
+        let company = app.world().resource::<Play>().company.clone().unwrap();
+        assert_eq!(company.name.as_deref(), Some("Две сосны"));
+        // вправо по значкам и по цветам
+        assert_eq!(company.logo, Logo::Ready { icon: 2, color: 1 });
         let s = app.world().resource::<Play>().setup;
         assert_eq!((s.bots.strong, s.bots.medium, s.bots.weak), (6, 5, 1));
         assert_eq!((s.start_cash, s.bot_cash), (250_000.0, 100_000.0));
@@ -1084,27 +1225,85 @@ mod tests {
         app.update();
     }
 
-    #[test]
-    fn a_friend_types_the_address_and_the_code() {
+    fn write(app: &mut App, text: &str) {
         use bevy::input::{
             ButtonState,
             keyboard::{Key, KeyboardInput},
         };
+        for c in text.chars() {
+            app.world_mut().write_message(KeyboardInput {
+                key_code: KeyCode::F24,
+                logical_key: Key::Character(c.to_string().into()),
+                state: ButtonState::Pressed,
+                text: Some(c.to_string().into()),
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            });
+        }
+        key(app, KeyCode::F24);
+    }
+
+    /// Страница «Ваша компания»: набрать название, выбрать третий значок и второй цвет.
+    fn name_company(app: &mut App, name: &str) {
+        use KeyCode::{ArrowDown, ArrowRight, Enter};
+        assert_eq!(app.world().resource::<Lobby>().page, Page::Company);
+        write(app, name);
+        // «Загрузить свой», затем ряд значков
+        for k in [ArrowDown, ArrowDown, ArrowRight, ArrowRight, Enter] {
+            key(app, k);
+        }
+        for k in [ArrowDown, ArrowRight, Enter, ArrowDown, Enter] {
+            key(app, k);
+        }
+    }
+
+    #[test]
+    fn a_bad_company_name_does_not_start_the_game() {
+        let mut app = menu_app();
+        key(&mut app, KeyCode::Enter);
+        // стереть название по умолчанию и ничего не набрать
+        app.world_mut().resource_mut::<Lobby>().company.name = Some(String::new());
+        name_company(&mut app, " ");
+        let lobby = app.world().resource::<Lobby>();
+        assert_eq!((lobby.page, lobby.selected), (Page::Company, 0));
+        assert_eq!(lobby.message, Some(Key("Введите название компании").into()));
+        write(&mut app, "Медный всадник, который не помещается");
+        let lobby = app.world_mut().resource::<Lobby>();
+        let typed = lobby.company.name.as_ref().unwrap();
+        assert_eq!(typed.chars().count(), di_core::naming::NAME);
+        key(&mut app, KeyCode::Escape);
+        assert_eq!(app.world().resource::<Lobby>().page, Page::Home);
+    }
+
+    #[test]
+    fn deleting_asks_first_and_cancel_is_the_default() {
+        let mut app = test_app(LobbyPlugin::Game);
+        let slot = |n| Slot::from_number(n).unwrap();
+        let mut broken = slots::ready(9);
+        broken.game = Err(Phrase::raw("Старый формат"));
+        let saves = vec![(slot(1), slots::ready(5)), (slot(2), broken)];
+        let mut lobby = app.world_mut().resource_mut::<Lobby>();
+        lobby.catalog = Some(Catalog::new(saves));
+        lobby.go(Page::Load);
+        app.update();
+        // партию старого формата можно только удалить
+        assert!(!has_action(&mut app, Action::Select(slot(2))));
+        for slot in [slot(1), slot(2)] {
+            assert!(has_action(&mut app, Action::AskErase(slot)));
+        }
+        key(&mut app, KeyCode::Enter);
+        assert_eq!(app.world().resource::<Lobby>().page, Page::Erase);
+        assert!(has_action(&mut app, Action::Erase));
+        key(&mut app, KeyCode::Enter);
+        let lobby = app.world().resource::<Lobby>();
+        assert_eq!(lobby.page, Page::Load);
+        assert_eq!(lobby.catalog.as_ref().unwrap().list.len(), 2);
+    }
+
+    #[test]
+    fn a_friend_types_the_address_and_the_code() {
         let mut app = menu_app();
         app.world_mut().resource_mut::<Lobby>().network.profile = Profile::default();
-        let write = |app: &mut App, text: &str| {
-            for c in text.chars() {
-                app.world_mut().write_message(KeyboardInput {
-                    key_code: KeyCode::F24,
-                    logical_key: Key::Character(c.to_string().into()),
-                    state: ButtonState::Pressed,
-                    text: Some(c.to_string().into()),
-                    repeat: false,
-                    window: Entity::PLACEHOLDER,
-                });
-            }
-            key(app, KeyCode::F24);
-        };
         app.world_mut().resource_mut::<Lobby>().go(Page::Join);
         app.update();
         let join = |app: &mut App| {
@@ -1112,12 +1311,19 @@ mod tests {
                 key(app, k);
             }
         };
+        let lobby = app.world().resource::<Lobby>();
+        let bob = Profile {
+            name: "Боб".into(),
+            ..Profile::default()
+        };
+        // страницу «Ваша компания» ещё не открывали
+        assert_eq!(lobby.company.shown(&bob), "Компания Боб");
         // без имени и адреса не пускает
         join(&mut app);
         let lobby = app.world().resource::<Lobby>();
         assert_eq!(lobby.message, Some(Key("Введите имя игрока").into()));
         app.world_mut().resource_mut::<Lobby>().network.profile.name = "Боб".into();
-        for k in [KeyCode::ArrowUp, KeyCode::ArrowUp] {
+        for k in [KeyCode::ArrowUp; 3] {
             key(&mut app, k);
         }
         write(&mut app, "10.0.0.7");
@@ -1201,6 +1407,7 @@ mod tests {
         app.update();
         key(&mut app, KeyCode::ArrowDown);
         key(&mut app, KeyCode::Enter);
+        name_company(&mut app, "Ё");
         assert_eq!(app.world().resource::<Lobby>().page, Page::Setup);
         key(&mut app, KeyCode::Enter);
         let play = app.world().resource::<Play>();

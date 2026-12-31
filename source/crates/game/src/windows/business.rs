@@ -15,7 +15,7 @@ use di_core::{
 };
 use di_lang::{Key, Num, num, percent, pieces, tr};
 
-use super::{Action, Contents, Item, Line, cities::plain, property};
+use super::{Action, Contents, Item, Line, cities::plain, property, spirit};
 use crate::lines::money;
 use crate::lines::{Card, Field, GREEN, PINK, Tone};
 use crate::map::panel;
@@ -361,7 +361,7 @@ pub fn contents(country: &Country, game: &Game, state: &State) -> Contents {
                     None => empty(b, at),
                 }
             }
-            None => whole(country, b),
+            None => whole(country, game, b),
         }
     };
     Contents {
@@ -434,9 +434,16 @@ fn list(country: &Country, game: &Game, state: &State) -> Contents {
             art: Some(art(b)),
             head: city.cloned().unwrap_or_default().to_string(),
             name: name(b),
-            note: work,
+            note: match spirit::note(b) {
+                Some(spirit) => format!("{work} · {spirit}"),
+                None => work,
+            },
             action: Action::Business(Deed::Open(b.id)),
-            tone: Tone::Plain,
+            tone: if spirit::is_low(b) {
+                Tone::Danger
+            } else {
+                Tone::Plain
+            },
         }
     });
     let cards: Vec<_> = cards.collect();
@@ -469,7 +476,7 @@ fn list(country: &Country, game: &Game, state: &State) -> Contents {
         .map(|(_, u)| u.staff)
         .sum();
     let white = Color::WHITE;
-    let right = vec![
+    let mut right = vec![
         Line::Hero(
             if state.estate { "property" } else { "business" },
             [
@@ -490,6 +497,9 @@ fn list(country: &Country, game: &Game, state: &State) -> Contents {
             (cities.len().to_string(), tr!("городов присутствия"), white),
             (count(staff).to_string(), tr!("работников"), white),
         ]),
+    ];
+    spirit::overview(&mut right, game);
+    right.extend([
         titled(Sticker::Factory, tr!("Как устроено предприятие")),
         Line::Text(tr!(
             "Отделы связываются через «Поставщиков»: закупка → производство → продажа."
@@ -503,7 +513,7 @@ fn list(country: &Country, game: &Game, state: &State) -> Contents {
         Line::Note(tr!(
             "Чтобы сбыт не продал товар городу раньше ваших отделов, выключите у него продажу оптом."
         )),
-    ];
+    ]);
     Contents { left, right }
 }
 
@@ -576,7 +586,7 @@ pub(super) fn place(country: &Country, b: &OwnedBuilding) -> String {
 }
 
 /// Здание без выбранного отдела.
-fn whole(country: &Country, b: &OwnedBuilding) -> Vec<Line> {
+fn whole(country: &Country, game: &Game, b: &OwnedBuilding) -> Vec<Line> {
     let def = b.kind.def();
     let units = b.units().count();
     let mut out = vec![
@@ -623,6 +633,7 @@ fn whole(country: &Country, b: &OwnedBuilding) -> Vec<Line> {
             Tone::Go,
         ));
     }
+    spirit::section(&mut out, country, game, b);
     out.push(titled(Sticker::Chart, tr!("Вчера")));
     for (_, unit) in b.units() {
         let what = format!("{} · {}", unit.kind.def().name, subject(unit));
@@ -853,7 +864,9 @@ impl Desk<'_> {
         unit.kind.effective_capacity(
             unit.level,
             unit.product,
-            unit.staffing(),
+            self.company()
+                .building(self.at.building)
+                .map_or(0.0, |b| b.effort(unit)),
             &company.stats,
             &company.studied,
         )
@@ -1670,6 +1683,9 @@ impl Desk<'_> {
         )));
         out.push(Line::Note(tr!(
             "Выше средней — квалификация растёт, ниже 60% средней — люди уходят."
+        )));
+        out.push(Line::Note(tr!(
+            "Зарплата меняет и рабочий дух всего предприятия."
         )));
         out.push(Line::Note(tr!(
             "Средняя квалификация в городе: {qualification} — навыки растут ×{speed}.",

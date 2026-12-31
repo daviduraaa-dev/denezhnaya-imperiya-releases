@@ -3,7 +3,7 @@
 //!
 //! Ключи запуска для проверок: `--city N`, `--view x,y,z,tx,ty,tz`, `--sample-buildings`,
 //! `--screenshot файл.png`, `--bench`, `--tour`, `--bench-map` и `--bench-pace` (см. `bench.rs`), `--size ШхВ`, `--no-vsync`,
-//! `--map` (открыть карту и в проверочных запусках), `--demo-store` (см. `map/demo.rs`), `--demo-menu` (см. `menu_demo.rs`), `--demo-person` и `--demo-rooms` (см. `person/demo.rs`), `--demo-windows`, `--demo-business`, `--demo-bank`, `--demo-accounts`, `--demo-reports`, `--demo-prospect` и `--demo-events` (см. `windows/demo.rs`), `--demo-toon` (см. `toon_demo.rs`), `--demo-crowd` и `--people N` (см. `crowd/demo.rs`), `--demo-freight` (см. `traffic/demo.rs`), `--demo-looks` (см. `map/looks_demo.rs`), `--demo-sound` (см. `sound/demo.rs`), `--demo-net-host` и `--demo-net-join` (см. `network_demo.rs`), `--saves папка`, `--net-local` (сеть только внутри компьютера), `--net-host` (открыть партию для друзей, адрес и код — в консоль).
+//! `--map` (открыть карту и в проверочных запусках), `--demo-store` (см. `map/demo.rs`), `--demo-menu` (см. `menu_demo.rs`), `--demo-person` и `--demo-rooms` (см. `person/demo.rs`), `--demo-windows`, `--demo-business`, `--demo-bank`, `--demo-accounts`, `--demo-reports`, `--demo-prospect`, `--demo-bid`, `--demo-victory`, `--demo-ruin` и `--demo-events` (см. `windows/demo.rs`), `--demo-toon` (см. `toon_demo.rs`), `--demo-crowd` и `--people N` (см. `crowd/demo.rs`), `--demo-freight` (см. `traffic/demo.rs`), `--demo-looks` (см. `map/looks_demo.rs`), `--demo-sound` (см. `sound/demo.rs`), `--demo-net-host` и `--demo-net-join` (см. `network_demo.rs`), `--saves папка`, `--logo-file картинка` (вместо окна выбора файла), `--erase` (`--demo-menu` удаляет партию), `--net-local` (сеть только внутри компьютера), `--net-host` (открыть партию для друзей, адрес и код — в консоль).
 //!
 //! Без ключей игра открывается главным меню (`di_game::lobby`); `--direct` и `--slot N` сразу
 //! открывают партию, как и все проверочные ключи. Отдельное окно запуска — `launcher.rs`.
@@ -15,6 +15,7 @@ mod art;
 mod bench;
 mod chat;
 mod city;
+mod company;
 mod crowd;
 mod display;
 mod film;
@@ -49,7 +50,7 @@ use di_game::lobby::{LobbyPlugin, Preferences};
 use di_lang::tr;
 
 /// Ключи, с которыми меню не показывается: партия или проверка открываются сразу.
-const DIRECT: [&str; 32] = [
+const DIRECT: [&str; 36] = [
     "--direct",
     "--slot",
     "--city",
@@ -71,6 +72,10 @@ const DIRECT: [&str; 32] = [
     "--demo-prospect",
     "--demo-events",
     "--demo-managers",
+    "--demo-spirit",
+    "--demo-bid",
+    "--demo-victory",
+    "--demo-ruin",
     "--demo-hour",
     "--demo-toon",
     "--demo-crowd",
@@ -162,6 +167,7 @@ fn main() -> AppExit {
             (
                 hud::HudPlugin,
                 network::NetworkPlugin,
+                company::CompanyPlugin,
                 chat::ChatPlugin,
                 notices::NoticesPlugin,
             ),

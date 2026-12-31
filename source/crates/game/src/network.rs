@@ -4,12 +4,14 @@
 use std::collections::HashMap;
 
 use bevy::{picking::events::PointerClick, prelude::*};
+use di_core::logo::Logo;
 use di_core::{
     CompanyId, Game,
-    net::{self, Doing, Host, Place, Status},
+    net::{self, Doing, Place, Status},
 };
 use di_game::{
     lobby::{Lobby, Profile, local_only},
+    logo::{LogoImages, picture},
     people::{
         body::{Body, People},
         pack::{Age, Move},
@@ -56,9 +58,15 @@ impl Plugin for NetworkPlugin {
     }
 }
 
-/// Персонажей убирает сам город, имена над ними — нет.
-fn forget(mut commands: Commands, tags: Query<Entity, With<Tag>>) {
-    tags.iter().for_each(|e| commands.entity(e).despawn());
+/// В кадр смены города `show` успевает поставить друга уже в новый, но без имени: прежнее ещё живо.
+/// Поэтому убираются и имена, и друзья, а в готовом городе они появляются вместе.
+fn forget(
+    mut commands: Commands,
+    tags: Query<Entity, With<Tag>>,
+    friends: Query<Entity, With<Friend>>,
+) {
+    let old = tags.iter().chain(&friends);
+    old.for_each(|e| commands.entity(e).despawn());
 }
 
 /// Окошко «Друзья».
@@ -108,23 +116,25 @@ enum Line {
     Code(String),
     Text(String),
     Button(String, Color, Deed),
-    /// Игрок; у хозяина рядом кнопка его чата: отключён ли он сейчас.
-    Player(String, Option<(CompanyId, bool)>),
+    /// Логотип, компания и игрок; у хозяина рядом кнопка его чата: отключён ли он сейчас.
+    Player(Logo, [String; 2], Option<(CompanyId, bool)>),
 }
 
 /// Имена остальных игроков: кто в игре, а чья компания ждёт хозяина.
-fn players(game: &Game, host: Option<&Host>) -> Vec<Line> {
+fn players(session: &Session, game: &Game) -> Vec<Line> {
+    let host = session.host();
     let mut lines = Vec::new();
     for seat in &game.seats {
-        let away = game.world.companies[seat.player.index()].away;
-        let status = if away {
+        let company = &game.world.companies[seat.player.index()];
+        let status = if company.away {
             tr!("не в игре")
         } else {
             tr!("в игре")
         };
         let muted = host.map(|h| (seat.player, h.is_muted(seat.player)));
         let name = format!("{} — {status}", seat.nickname);
-        lines.push(Line::Player(name, muted));
+        let logo = session.logos().get(seat.player);
+        lines.push(Line::Player(logo, [company.name.to_string(), name], muted));
     }
     lines
 }
@@ -141,7 +151,7 @@ fn contents(session: &Session, game: &Game, address: &str) -> Vec<Line> {
                     tr!("Вы в гостях. Партию хранит хозяин, он же задаёт скорость и паузу. Чат — Enter.")
                 }
             }));
-            lines.extend(players(game, None));
+            lines.extend(players(session, game));
             lines
         }
         (_, Some(host)) => {
@@ -152,7 +162,7 @@ fn contents(session: &Session, game: &Game, address: &str) -> Vec<Line> {
                 Line::Code(format!("{a}-{b}")),
                 Line::Text(tr!("Адрес: {address}:{port}", address, port = host.port())),
             ];
-            lines.extend(players(game, Some(host)));
+            lines.extend(players(session, game));
             lines.push(line(tr!(
                 "Скорость и пауза действуют у всех, меняете их только вы. Чат — Enter."
             )));
@@ -188,6 +198,7 @@ fn draw(
     old: Query<Entity, With<Root>>,
     mut last: Local<Vec<Line>>,
     mut address: Local<Option<String>>,
+    (mut logos, mut images): (ResMut<LogoImages>, ResMut<Assets<Image>>),
 ) {
     if session.is_none() && state.open {
         state.open = false;
@@ -237,10 +248,25 @@ fn draw(
                     Line::Code(s) => drop(p.spawn(text(font, s, 30., Color::WHITE))),
                     Line::Text(s) => drop(p.spawn(text(font, s, 14., LIGHT))),
                     Line::Button(s, color, deed) => button(p, font, s, color, deed),
-                    Line::Player(s, None) => drop(p.spawn(text(font, s, 14., LIGHT))),
-                    Line::Player(s, Some((player, muted))) => {
-                        p.spawn(row()).with_children(|p| {
-                            p.spawn(text(font, s, 14., LIGHT));
+                    Line::Player(logo, [company, player], mute) => {
+                        p.spawn(Node {
+                            justify_content: JustifyContent::Start,
+                            column_gap: px(9),
+                            ..row()
+                        })
+                        .with_children(|p| {
+                            p.spawn(picture(logos.get(&mut images, &logo), 34.));
+                            p.spawn(Node {
+                                flex_direction: FlexDirection::Column,
+                                flex_grow: 1.,
+                                flex_basis: px(0),
+                                ..default()
+                            })
+                            .with_children(|p| {
+                                p.spawn(text(font, company, 14., Color::WHITE));
+                                p.spawn(text(font, player, 13., LIGHT));
+                            });
+                            let Some((player, muted)) = mute else { return };
                             let label = if muted {
                                 tr!("Вернуть чат")
                             } else {
@@ -308,7 +334,7 @@ pub struct Friend {
 
 /// Имя над игроком.
 #[derive(Component)]
-struct Tag(CompanyId);
+pub struct Tag(CompanyId);
 
 /// Дальше этого персонаж не бежит к новой точке, а появляется в ней.
 const JUMP: f32 = 40.0;

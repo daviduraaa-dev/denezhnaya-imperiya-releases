@@ -12,17 +12,19 @@
 //!
 //! Перевод: все строки этого файла — ключи.
 
+mod finance;
 mod knowledge;
 
 use bevy_tasks::TaskPool;
 use di_lang::{Key, Phrase};
 
-use crate::company::{Company, CompanyId, UnitRef};
+use crate::company::{Company, CompanyId, OwnedBuilding, UnitRef};
 use crate::country::{CityId, Country, PlotId};
 use crate::economy::{Purpose, World, parallel_map};
 use crate::products::Product;
 use crate::random::Random;
 use crate::setup::{Lineup, MAX_BOTS, Setup};
+use crate::spirit;
 use crate::templates::{TEMPLATES, Template, TemplateGoods};
 use crate::units::UnitKind;
 use crate::{Command, CompanyStage, Game, command::UnitAction, rules};
@@ -34,6 +36,12 @@ pub const CITIES: [CityId; 4] = [CityId(0), CityId(1), CityId(2), CityId(3)];
 
 /// Больше зданий бот не строит: так день не дорожает без конца и игроку остаётся земля.
 pub const MAX_BUILDINGS: usize = 200;
+
+/// Капитал маленького дела: в нём бот любой тактики вкладывает не меньше такой доли, а когда денег
+/// совсем мало — почти всё: иначе осторожный застревает навсегда.
+const SMALL: f64 = 3e6;
+const SMALL_SHARE: f64 = 0.6;
+const LAST: (f64, f64) = (150e3, 0.9);
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Strength {
@@ -97,7 +105,7 @@ pub struct Bot {
 }
 
 /// Вымышленные названия компаний ботов.
-const NAMES: [&str; MAX_BOTS as usize] = [
+pub(crate) const NAMES: [&str; MAX_BOTS as usize] = [
     "Гранит-Групп",
     "Северный ветер",
     "Медный всадник",
@@ -178,6 +186,41 @@ pub(crate) fn play(game: &mut Game, country: &Country, pool: &TaskPool) {
     }
 }
 
+/// Сыграть день за компанию игрока решениями бота: так прогоны баланса узнают, достижима ли победа.
+pub fn autoplay(game: &mut Game, country: &Country, player: &Bot) {
+    let world = &game.world;
+    let day = world.cities.day;
+    if !day.is_multiple_of(player.strength.interval()) {
+        return;
+    }
+    let market = Market::new(country, world);
+    for action in decide(country, world, &market, player, day) {
+        let _ = game.act_for(country, player.company, action);
+    }
+}
+
+/// Новая компания из корпорации сразу строит первые предприятия: обычными командами на свои деньги.
+pub(crate) fn settle_in(game: &mut Game, country: &Country, id: CompanyId) {
+    const FIRST: u64 = 12;
+    let bots = &game.world.bots;
+    let Ok(i) = bots.binary_search_by_key(&id, |b| b.company) else {
+        return;
+    };
+    let bot = bots[i];
+    for n in 1..=FIRST {
+        let world = &game.world;
+        let market = Market::new(country, world);
+        let day = world.cities.day;
+        let mut rng = Purpose::Bots.random(world.seed, day, n << 32 | u64::from(id.0));
+        let company = &world.companies[id.index()];
+        let budget = company.cash.max(0.0) * bot.tactic.share();
+        let choice = choose_build(country, &market, company, &bot, budget, &mut rng);
+        if let Some((action, _)) = choice {
+            let _ = game.apply_bot(country, id, action);
+        }
+    }
+}
+
 /// Только решения, без изменения мира. Отдельно — для замеров.
 pub fn decide_all(
     country: &Country,
@@ -207,6 +250,7 @@ struct Market {
     occupied: Vec<PlotId>,
     /// Сколько отделов сбыта и торговых залов продают товар: `город бота × товар`.
     sellers: Vec<u16>,
+    floor: finance::Floor,
 }
 
 impl Market {
@@ -234,7 +278,11 @@ impl Market {
             }
         }
         occupied.sort_unstable();
-        Self { occupied, sellers }
+        Self {
+            occupied,
+            sellers,
+            floor: finance::Floor::new(world),
+        }
     }
 
     fn free(&self, plot: PlotId) -> bool {
@@ -253,9 +301,20 @@ fn decide(country: &Country, world: &World, market: &Market, bot: &Bot, day: u32
     let mut rng = Purpose::Bots.random(world.seed, day, u64::from(bot.company.0));
     let mut plan = Vec::new();
     manage(world, country, company, bot, &mut plan);
-    let mut budget = company.cash.max(0.0) * bot.tactic.share();
-    let expand = (bot.tactic != Tactic::Passive || rng.number() < 0.5)
-        && company.buildings.len() < MAX_BUILDINGS;
+    let cash = finance::decide(country, world, &market.floor, bot, &mut plan);
+    let small = market.floor.worth(bot.company) < SMALL;
+    if small && start_over(company, bot, cash, &mut plan) {
+        return plan;
+    }
+    let least = match small {
+        true if cash < LAST.0 => LAST.1,
+        true => SMALL_SHARE,
+        false => 0.0,
+    };
+    let mut budget = cash.max(0.0) * bot.tactic.share().max(least);
+    // предел — только ботам: за игрока в прогонах решает тот же код
+    let room = company.buildings.len() < MAX_BUILDINGS || !world.is_bot(bot.company);
+    let expand = (bot.tactic != Tactic::Passive || rng.number() < 0.5) && room;
     if expand
         && let Some((action, cost)) = choose_build(country, market, company, bot, budget, &mut rng)
     {
@@ -266,12 +325,56 @@ fn decide(country: &Country, world: &World, market: &Market, bot: &Bot, day: u32
     plan
 }
 
+/// Маленькое дело прогорает, а денег почти нет: снести последнюю постройку и попробовать другое.
+/// Слабый замечает это, только когда счёт уже пуст.
+fn start_over(company: &Company, bot: &Bot, cash: f64, plan: &mut Vec<Command>) -> bool {
+    let month = &company.turnover;
+    let days = f64::from(company.day % crate::finance::MONTH).max(1.0);
+    let daily = (month.revenue - month.cost) / days;
+    let reserve = if bot.strength == Strength::Weak {
+        0.0
+    } else {
+        20.0
+    };
+    // постройка, которой меньше месяца, ещё не вышла на свой доход
+    let ready = company.day >= 25 && days >= 10.0;
+    let Some(last) = company.buildings.last() else {
+        return false;
+    };
+    if !ready
+        || daily >= 0.0
+        || cash > -daily * reserve
+        || company.credit.collateral(last.id).is_some()
+    {
+        return false;
+    }
+    plan.push(Command::Demolish(last.id));
+    true
+}
+
+/// Насколько выбор бота случаен: с годами средний и слабый ошибаются реже.
+fn whim(company: &Company, strength: Strength) -> f64 {
+    let years = f64::from(company.day) / 360.0;
+    let pace = if strength == Strength::Weak { 0.3 } else { 0.6 };
+    1.0 / (1.0 + years * pace)
+}
+
 /// Цены залов, зарплаты и реклама. Слабые боты этим не занимаются.
 fn manage(world: &World, country: &Country, company: &Company, bot: &Bot, plan: &mut Vec<Command>) {
     if bot.strength == Strength::Weak {
         return;
     }
-    for b in company.buildings.iter().filter(|b| !b.stored) {
+    // сильный не даёт людям работать медленнее, средний спохватывается, когда они уже уходят
+    let (below, share) = match bot.strength {
+        Strength::Strong => (spirit::LOW + 3.0, 0.05),
+        _ => (spirit::LEAVE, 0.03),
+    };
+    let money = company.cash.max(0.0) * share;
+    for help in company.cheer(country, &world.cities, below, money) {
+        plan.push(Command::Encourage(help.building, help.deed));
+    }
+    let working = |b: &&OwnedBuilding| !b.stored && !b.spirit.idle();
+    for b in company.buildings.iter().filter(working) {
         for (at, u) in b.units() {
             match u.kind {
                 UnitKind::Retail => {
@@ -335,6 +438,7 @@ fn choose_build(
     rng: &mut Random,
 ) -> Option<(Command, f64)> {
     let mut options = Vec::new();
+    let whim = whim(company, bot.strength);
     for (t, (key, cells)) in TEMPLATES.iter().zip(KNOWLEDGE) {
         debug_assert_eq!(t.key, *key);
         for (ci, cell) in cells.iter().enumerate() {
@@ -351,12 +455,12 @@ fn choose_build(
                 Strength::Strong if value > 0.05 => value * rng.range(0.9, 1.1),
                 Strength::Medium => {
                     let away = if home { 0.0 } else { 0.3 };
-                    value.clamp(-2.0, 2.0) + rng.range(0.0, 1.5) - away
+                    value.clamp(-2.0, 2.0) + rng.range(0.0, 1.5) * whim - away * whim
                 }
-                Strength::Weak => value.clamp(-1.0, 1.0) + rng.range(0.0, 4.0),
+                Strength::Weak => value.clamp(-1.0, 1.0) + rng.range(0.0, 4.0) * whim,
                 Strength::Strong => continue,
             };
-            if bot.strength != Strength::Medium || score > 0.5 {
+            if bot.strength != Strength::Medium || score > 0.5 * whim {
                 options.push((score, t, CITIES[ci]));
             }
         }

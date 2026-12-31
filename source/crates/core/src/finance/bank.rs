@@ -33,7 +33,7 @@ pub const COLLECT_MISSED: u32 = 2;
 /// Дней в минусе до взыскания.
 pub const COLLECT_OVERDRAFT_DAYS: u32 = 60;
 /// Здание при взыскании уходит за полцены.
-const FIRE_SALE: f64 = 0.5;
+pub(crate) const FIRE_SALE: f64 = 0.5;
 const LOG_MAX: usize = 20;
 /// Ставка до первого дня компании.
 const START_KEY: f64 = 0.08;
@@ -205,6 +205,13 @@ fn discount(stage: CompanyStage) -> f64 {
 }
 
 impl Credit {
+    /// Банки других компаний, где открыты вклады и взяты кредиты.
+    pub(crate) fn partners_mut(&mut self) -> impl Iterator<Item = &mut Partner> {
+        let deposits = self.deposits.iter_mut().map(|d| &mut d.bank);
+        let loans = self.loans.iter_mut().map(|l| &mut l.bank);
+        deposits.chain(loans).flatten()
+    }
+
     pub fn loan_rate(&self, kind: LoanKind, stage: CompanyStage) -> f64 {
         let risk = (100.0 - self.rating.clamp(0.0, 100.0)) / 100.0;
         match kind {
@@ -256,7 +263,7 @@ impl Credit {
         self.log.push((day, text));
     }
 
-    pub(super) fn new_id(&mut self) -> u32 {
+    pub(crate) fn new_id(&mut self) -> u32 {
         self.next_id += 1;
         self.next_id - 1
     }
@@ -678,7 +685,8 @@ impl Company {
         let hopeless = self.credit.rating < 0.0;
         let nothing_left = late && !self.collect_debts(country);
         let in_debt = self.buildings.is_empty() && (self.cash < 0.0 || worst > 0);
-        hopeless && (nothing_left || in_debt)
+        // долгов больше, чем стоит всё имущество: ждать распродажи по одному зданию незачем
+        hopeless && (nothing_left || in_debt || net_worth < 0.0)
     }
 
     /// Проценты по вкладам; срочные в свой день возвращаются на счёт.

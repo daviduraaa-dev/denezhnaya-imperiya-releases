@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use super::parts::{Parts, join, unpack};
 use super::*;
+use crate::logo::{Logo, Logos};
 use crate::settings::Settings;
 use crate::simulation::{Event, Snapshot};
 use crate::{Country, Game};
@@ -44,6 +45,7 @@ struct Shared {
     latest: Mutex<Option<Arc<Snapshot>>>,
     places: Mutex<Vec<(CompanyId, Place)>>,
     chat: Mutex<Lines>,
+    logos: Arc<Logos>,
     /// Почему хозяин не принял последнее сообщение.
     refused: Mutex<Option<Phrase>>,
     status: Mutex<Status>,
@@ -129,6 +131,7 @@ impl Client {
             latest: Mutex::default(),
             places: Mutex::default(),
             chat: Mutex::default(),
+            logos: Arc::default(),
             refused: Mutex::default(),
             status: Mutex::default(),
             out: Mutex::default(),
@@ -190,6 +193,16 @@ impl Client {
     pub fn say(&self, text: &str) -> Result<(), Phrase> {
         let text = text.chars().take(CHAT_TEXT).collect();
         self.post(ToHost::Chat(text))
+    }
+
+    /// Логотипы компаний, как их разослал хозяин.
+    pub fn logos(&self) -> &Arc<Logos> {
+        &self.shared.logos
+    }
+
+    /// Сменить логотип своей компании. Виден он станет, когда хозяин его разошлёт.
+    pub fn set_logo(&self, logo: &Logo) -> Result<(), Phrase> {
+        self.post(ToHost::Logo(logo.to_bytes()))
     }
 
     pub fn send(&self, action: Command) -> Result<(), Phrase> {
@@ -299,7 +312,7 @@ impl Shared {
         }
         write_frame(&mut stream, &self.hello)?;
         stream.set_read_timeout(Some(ANSWER))?;
-        let (entered, _) = read_frame::<Result<CompanyId, Phrase>>(&mut stream, MAX_REQUEST)?;
+        let (entered, _) = read_frame::<Result<CompanyId, Phrase>>(&mut stream, MAX_GREETING)?;
         entered.map_err(|reason| {
             let outdated = reason == Phrase::raw(OUTDATED.0);
             End::Final(if outdated { OUTDATED.into() } else { reason })
@@ -339,6 +352,10 @@ impl Shared {
                 ToClient::ChatRefused(reason) => {
                     let reason = reason.map_text(&|t| chat::cut(t, CHAT_TEXT));
                     *self.refused.lock().unwrap() = Some(reason);
+                }
+                ToClient::Logo(id, bytes) => {
+                    let logo = Logo::read(&bytes).unwrap_or_else(|| Logo::standard(id));
+                    self.logos.set(id, logo);
                 }
                 ToClient::Closed(reason) => return Err(End::Final(reason)),
             }

@@ -11,7 +11,7 @@ use crate::lines::{GREEN, PINK};
 use crate::map::{MapView, panel::Panel};
 use crate::person::Toast;
 use crate::widgets::{GOLD, UiFont, card, card_node, text};
-use crate::windows::{WindowSystems, Windows};
+use crate::windows::{WindowSystems, Windows, rivalry};
 
 /// Столько сообщений видно сразу: старые уступают место новым.
 const SHOWN: usize = 4;
@@ -102,15 +102,17 @@ fn collect(
     }
     let game = &snapshot.game;
     let (notices, news) = (&game.company().notices, &game.world.news.world);
+    // о крупных событиях говорит карточка: второй раз в ленте они не нужны
+    let told = |text: &Phrase| rivalry::told(game, text);
     if let Some((old, older)) = &mut *seen {
         if old != notices {
-            for text in fresh(old, notices) {
+            for text in fresh(old, notices).iter().filter(|t| !told(t)) {
                 feed.push(text.clone(), GREEN, now);
             }
             old.clone_from(notices);
         }
         if older != news {
-            for item in fresh(older, news) {
+            for item in fresh(older, news).iter().filter(|i| !told(&i.text)) {
                 feed.push(phrase!("Новости: {text}", text = &item.text), GOLD, now);
             }
             older.clone_from(news);
@@ -156,7 +158,6 @@ fn draw(
                 Node {
                     left: percent(50),
                     top: px(HEIGHT + 6.0),
-                    max_width: px(560),
                     padding: UiRect::axes(px(14), px(8)),
                     row_gap: px(4),
                     ..card_node()
@@ -165,7 +166,12 @@ fn draw(
             ))
             .with_children(|p| {
                 for n in &next.0 {
-                    p.spawn(text(&font.0, &n.text, 14., n.color));
+                    // предел у строки, а не у рамки: иначе высота рамки считается без переноса
+                    let line = Node {
+                        max_width: px(528),
+                        ..default()
+                    };
+                    p.spawn((text(&font.0, &n.text, 14., n.color), line));
                 }
             });
     }

@@ -312,7 +312,9 @@ fn simultaneous_bankruptcies_do_not_refund_the_new_companies() {
         c.credit.rating = -10.0;
     }
     live(&mut w, 1);
-    close(w.exchange.cash, cash + reserved);
+    // минус на счёте B с процентами за день сначала гасится возвращённым резервом
+    let overdraft = 100.0 * (1.0 + (w.companies[2].credit.key + 0.18) / 360.0);
+    close(w.exchange.cash, cash + reserved - overdraft);
     for c in &w.companies[..2] {
         close(c.cash, BANKRUPT_CASH);
         assert_eq!(c.portfolio, Portfolio::default());

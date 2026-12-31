@@ -868,8 +868,10 @@ pub fn delivery(
         let mul = rules::warehouse_mul(unit.qualification);
         let (stats, studied) = (&company.stats, &company.studied);
         let kind = unit.kind;
-        let cap =
-            kind.effective_capacity(unit.level, unit.product, unit.staffing(), stats, studied);
+        let effort = company
+            .building(at.building)
+            .map_or(0.0, |b| b.effort(unit));
+        let cap = kind.effective_capacity(unit.level, unit.product, effort, stats, studied);
         out.push(Line::Note(tr!(
             "Склад: до {amount} шт. (+{bonus}% от квалификации) · грузы со склада едут быстрее ×{speed}",
             amount = (cap * STOCK_DAYS * mul).floor(),

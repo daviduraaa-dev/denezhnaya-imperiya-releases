@@ -327,6 +327,15 @@ fn company_tab_leads_to_the_ipo() {
     assert!(words(&exchange::contents(&MAP, &game, &windows.exchange).left).contains("(ваша)"));
 }
 
+/// Название записывает окошко компании: для окон это не число и не ошибка.
+#[test]
+fn a_company_name_is_not_a_number() {
+    let mut windows = Windows::default();
+    let name = typed(Field::CompanyName, "Две сосны");
+    assert!(windows.typed(&name, |_| panic!("лишняя команда")));
+    assert!(windows.status.is_none());
+}
+
 #[test]
 fn tariff_field_becomes_a_command() {
     use crate::map::panel::tariff;
@@ -1706,4 +1715,46 @@ mod business {
         office.game.player = mine;
         assert!(words(&office.lines()).contains("Ферма №1"));
     }
+}
+
+/// Шкала, причины и поступки — в окне предприятия, низкий дух виден в списке и сводках.
+#[test]
+fn spirit_is_shown_and_raised_from_the_business_window() {
+    let mut game = business(3);
+    let id = game.company().buildings[0].id;
+    let mut windows = Windows::default();
+    windows.act(Action::Toggle(Kind::Business), &game, |_| {});
+    let list = |game: &Game, windows: &Windows| {
+        let all = super::business::contents(&MAP, game, &windows.business);
+        words(&all.left) + &words(&all.right)
+    };
+    assert!(list(&game, &windows).contains("Низкого духа нет"));
+    game.world.companies[0].buildings[0].spirit.value = 22.0;
+    let text = list(&game, &windows);
+    assert!(text.contains("дух 22") && text.contains("Danger"), "{text}");
+    assert!(text.contains("22 из 100, на грани"), "{text}");
+    windows.manage(id);
+    let text = list(&game, &windows);
+    assert!(
+        text.contains("Scale(22") && text.contains("Основа 50"),
+        "{text}"
+    );
+    let deed = di_core::spirit::Deed::Bonus;
+    let send = Action::Business(super::business::Deed::Send(Command::Encourage(id, deed)));
+    assert!(text.contains(&format!("{send:?}")));
+    press(&mut windows, &mut game, send.clone())
+        .unwrap()
+        .unwrap();
+    let text = list(&game, &windows);
+    assert!(
+        text.contains("Премия +14") && !text.contains(&format!("{send:?}")),
+        "{text}"
+    );
+    use super::reports::{Deed, Tab};
+    windows.reports.act(Deed::Tab(Tab::Places));
+    let report = super::reports::contents(&MAP, &game, &windows.reports);
+    assert!(words(&report.right).contains("Рабочий дух"));
+    // у жилья сотрудников нет, шкалы тоже
+    game.world.companies[0].buildings[0].units = Default::default();
+    assert!(!list(&game, &windows).contains("Scale("));
 }

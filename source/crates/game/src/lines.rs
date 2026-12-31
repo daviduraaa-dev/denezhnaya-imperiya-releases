@@ -14,7 +14,7 @@ use bevy::{
     picking::{events::PointerClick, hover::HoverMap},
     prelude::*,
 };
-use di_core::{BuildingId, Product, UnitRef, finance::TariffPart, managers::Limit};
+use di_core::{BuildingId, Product, UnitRef, finance::TariffPart, managers::Limit, spirit};
 use di_lang::{Key, Lang, Phrase};
 
 use crate::art::Art;
@@ -105,12 +105,17 @@ pub enum Field {
     Rent(BuildingId),
     /// Предел для менеджеров.
     Limit(Limit),
+    /// Название своей компании.
+    CompanyName,
 }
 
 impl Field {
     /// Поле с названием: остальные принимают только число.
     fn is_text(self) -> bool {
-        matches!(self, Self::CitySearch | Self::PlaceSearch)
+        matches!(
+            self,
+            Self::CitySearch | Self::PlaceSearch | Self::CompanyName
+        )
     }
 }
 
@@ -161,6 +166,8 @@ pub enum Line<A> {
     Cells(Vec<String>, &'static [f32], Color),
     /// Крупные числа с подписями в ряд.
     Tiles(Vec<(String, String, Color)>),
+    /// Шкала `0..=100` с отметками рабочего духа: где начинается низкий и где хороший.
+    Scale(u8, Color),
     /// График по дням с датами и шкалой.
     Graph(Graph),
     /// Цена акции.
@@ -315,13 +322,18 @@ pub fn typing(
             }
             KeyCode::Backspace => changed |= state.text.pop().is_some(),
             _ => {
+                let most = if field == Field::CompanyName {
+                    di_core::naming::NAME
+                } else {
+                    MAX_TEXT
+                };
                 for c in key.text.iter().flat_map(|t| t.chars()) {
                     let fits = if field.is_text() {
                         !c.is_control()
                     } else {
                         c.is_ascii_digit() || matches!(c, '.' | ',' | ' ')
                     };
-                    if fits && state.text.chars().count() < MAX_TEXT {
+                    if fits && state.text.chars().count() < most {
                         state.text.push(c);
                         changed = true;
                     }
@@ -478,6 +490,7 @@ fn changing<A>(lines: &[Line<A>]) -> Changing<'_, A> {
                 let pairs = tiles.iter().flat_map(|(value, note, _)| [value, note]);
                 out.texts.extend(pairs.map(String::as_str));
             }
+            Line::Scale(..) => {}
             Line::Graph(graph) => out.graphs.push(graph),
             Line::Quotes(quotes) => out.quotes.push(quotes),
             Line::Hero(_, words) => out.texts.extend(words.iter().map(String::as_str)),
@@ -526,6 +539,7 @@ fn same_shape<A: PartialEq>(a: &[Line<A>], b: &[Line<A>]) -> bool {
             (Line::Tiles(x), Line::Tiles(y)) => {
                 x.len() == y.len() && x.iter().zip(y).all(|(x, y)| x.2 == y.2)
             }
+            (Line::Scale(x, c), Line::Scale(y, d)) => x == y && c == d,
             (Line::Hero(x, _), Line::Hero(y, _)) => x == y,
             (Line::Cards(x), Line::Cards(y)) => {
                 let same = |(x, y): (&Card<A>, &Card<A>)| x.art == y.art && x.tone == y.tone;
@@ -891,6 +905,34 @@ impl Painter<'_> {
                             self.text(tile, 20., *color);
                             self.text(tile, 12., LIGHT);
                         });
+                    }
+                });
+            }
+            Line::Scale(value, color) => {
+                p.spawn((
+                    BackgroundColor(CELL),
+                    Node {
+                        height: px(12),
+                        flex_shrink: 0.,
+                        border_radius: BorderRadius::all(px(6)),
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                ))
+                .with_children(|bar| {
+                    let width = percent(f32::from(*value));
+                    bar.spawn((BackgroundColor(*color), Node { width, ..default() }));
+                    for mark in [spirit::LOW, spirit::HIGH] {
+                        bar.spawn((
+                            BackgroundColor(INK),
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: percent(mark as f32),
+                                width: px(2),
+                                height: percent(100),
+                                ..default()
+                            },
+                        ));
                     }
                 });
             }

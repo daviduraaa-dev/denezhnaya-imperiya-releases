@@ -8,9 +8,11 @@ use std::cmp::Ordering;
 use bevy::prelude::*;
 use di_core::{
     Command, Country, Game,
-    affairs::{By, Choice, EventId, Open, Outcome, Resolved, Scene, Sector, capital},
+    affairs::{
+        By, Choice, EventId, Open, Outcome, Resolved, STRIKE, Scene, Sector, THREAT, capital,
+    },
     clock::Speed,
-    managers::Role,
+    managers::{Limit, Role},
 };
 use di_lang::{Phrase, num, tr};
 
@@ -155,7 +157,8 @@ pub fn place(country: &Country, event: EventId, scene: Scene) -> String {
 }
 
 /// Перемены словами: «репутация +8, расход $20 000».
-pub fn changes(reputation: f64, cash: f64, brand: f64) -> String {
+pub fn changes(reputation: f64, cash: f64, outcome: &Outcome) -> String {
+    let Outcome { brand, spirit, .. } = *outcome;
     let mut parts = Vec::new();
     if reputation.abs() >= 0.05 {
         let change = num(reputation, 1).comma().short().plus().minus();
@@ -169,6 +172,10 @@ pub fn changes(reputation: f64, cash: f64, brand: f64) -> String {
     if brand > 0.0 {
         parts.push(tr!("известность товаров +{brand}", brand = num(brand, 0)));
     }
+    if spirit != 0.0 {
+        let change = num(spirit, 0).plus().minus();
+        parts.push(tr!("рабочий дух {change}", change));
+    }
     if parts.is_empty() {
         return tr!("ничего не изменится");
     }
@@ -177,7 +184,7 @@ pub fn changes(reputation: f64, cash: f64, brand: f64) -> String {
 
 /// Хороший, плохой или нейтральный исход.
 pub fn verdict(outcome: &Outcome, cash: f64) -> Ordering {
-    let good = outcome.reputation + outcome.money + outcome.brand;
+    let good = outcome.reputation + outcome.money + outcome.brand + outcome.spirit;
     good.total_cmp(&0.0).then(if cash < 0.0 {
         Ordering::Less
     } else {
@@ -210,12 +217,21 @@ fn sticker(sector: Sector) -> Sticker {
         Sector::Banks => Sticker::Bank,
         Sector::Property => Sticker::Office,
         Sector::General => Sticker::Briefcase,
+        Sector::Staff => Sticker::Office,
     }
 }
 
 /// Возможные последствия ответа.
 fn consequences(open: &Open, choice: &Choice) -> String {
-    let of = |o: &Outcome| changes(o.reputation, open.share(o.money), o.brand);
+    let of = |o: &Outcome| {
+        let text = changes(o.reputation, open.share(o.money), o);
+        match (open.event, o.spirit) {
+            (THREAT, x) if x < 0.0 => tr!("{changes}, начнётся забастовка", changes = text),
+            (STRIKE, x) if x > 0.0 => tr!("{changes}, забастовка кончится", changes = text),
+            (STRIKE, _) => tr!("{changes}, забастовка продолжится", changes = text),
+            _ => text,
+        }
+    };
     if choice.sure() {
         return capital(&of(choice.outcome(true)));
     }
@@ -234,6 +250,12 @@ fn title(country: &Country, event: EventId, scene: Scene) -> [Line; 2] {
         Line::Sticker(sticker(event.sector), Box::new(name)),
         Line::Note(place(country, event, scene)),
     ]
+}
+
+/// Есть ли кадровик, которому дали денег на рабочий дух.
+fn pays_for_spirit(game: &Game) -> bool {
+    let managers = &game.company().managers;
+    managers.get(Role::Staff).is_some() && managers.limit(Limit::Spirit) > 0.0
 }
 
 /// Ивент ждёт ответа.
@@ -263,16 +285,34 @@ fn question(country: &Country, game: &Game, open: &Open, state: &State) -> Vec<L
     }
     let left = open.deadline().saturating_sub(game.world.cities.day);
     out.push(Line::Heading(tr!("На ответ: {time}", time = days(left))));
-    if state.shared {
+    let strike = open.event == STRIKE;
+    if state.shared && !strike {
         out.push(Line::Note(tr!(
             "Время общее, но на ответ есть не меньше 40 секунд при любой скорости."
         )));
     }
-    out.push(Line::Note(tr!(
-        "Потом ответ выберется случайно. Репутация сейчас: {reputation} из 100.",
-        reputation = num(company.affairs.reputation.floor(), 0)
-    )));
-    if company.managers.get(Role::Affairs).is_none() {
+    out.push(Line::Note(if strike {
+        tr!("Потом забастовка кончится сама, как после ответа «Ждать».")
+    } else {
+        tr!(
+            "Потом ответ выберется случайно. Репутация сейчас: {reputation} из 100.",
+            reputation = num(company.affairs.reputation.floor(), 0)
+        )
+    }));
+    if open.event.sector == Sector::Staff && (def.major() || pays_for_spirit(game)) {
+        if company.managers.get(Role::Staff).is_none() {
+            let label = tr!("Нанять кадровика: он следит за рабочим духом");
+            out.push(managers::hire(game, Role::Staff, label));
+        } else if pays_for_spirit(game) {
+            out.push(Line::Note(tr!(
+                "Кадровику не хватило денег: их ограничивают пределы, которые вы задали."
+            )));
+        } else {
+            out.push(Line::Note(tr!(
+                "Кадровик не следит за духом: вы не дали ему на это денег."
+            )));
+        }
+    } else if company.managers.get(Role::Affairs).is_none() {
         if !def.major() {
             let label = tr!("Нанять управляющего делами: мелкое решит он");
             out.push(managers::hire(game, Role::Affairs, label));
@@ -299,6 +339,7 @@ fn result(country: &Country, game: &Game, solved: &Resolved) -> Vec<Line> {
         By::Player => tr!("Ваш ответ"),
         By::Chance => tr!("Срок вышел, ответ выбран случайно"),
         By::Managers => tr!("Решил управляющий делами"),
+        By::Staff => tr!("Решил кадровик"),
     };
     out.push(Line::Text(super::pair(how, solved.choice().label)));
     out.push(Line::Text(outcome.text.into()));
@@ -336,6 +377,13 @@ fn result(country: &Country, game: &Game, solved: &Resolved) -> Vec<Line> {
             GREEN,
         ));
     }
+    if outcome.spirit != 0.0 {
+        tiles.push((
+            num(outcome.spirit, 0).plus().minus().to_string(),
+            tr!("рабочий дух"),
+            color(outcome.spirit),
+        ));
+    }
     out.push(Line::Tiles(tiles));
     let close = Action::Event(Deed::Close);
     out.push(Line::Button(tr!("Продолжить"), close, Tone::Go));
@@ -358,8 +406,12 @@ pub struct EventPlugin;
 
 impl Plugin for EventPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn)
-            .add_systems(Update, (follow, pause, draw).chain().after(WindowSystems));
+        app.add_systems(Startup, spawn).add_systems(
+            Update,
+            (follow, pause.after(super::rivalry::follow), draw)
+                .chain()
+                .after(WindowSystems),
+        );
     }
 }
 
@@ -370,11 +422,16 @@ struct Shade;
 struct Body;
 
 fn spawn(mut commands: Commands) {
+    modal(&mut commands, Shade, Body, 41);
+}
+
+/// Окно посреди затемнённого экрана.
+pub(super) fn modal(commands: &mut Commands, shade: impl Bundle, body: impl Bundle, z: i32) {
     commands
         .spawn((
-            Shade,
+            shade,
             Visibility::Hidden,
-            GlobalZIndex(41),
+            GlobalZIndex(z),
             BackgroundColor(Color::srgba(0.01, 0.02, 0.05, 0.55)),
             Node {
                 position_type: PositionType::Absolute,
@@ -386,7 +443,7 @@ fn spawn(mut commands: Commands) {
             },
         ))
         .with_child((
-            Body,
+            body,
             Scrolls,
             ScrollPosition::default(),
             card(),
@@ -446,21 +503,28 @@ fn pause(
     *inherited &= stood;
     let (event, pace) = (&windows.event, snapshot.pace);
     let open = &snapshot.game.company().affairs.open;
-    let asks = event
-        .shown
-        .is_some_and(|id| open.iter().any(|o| o.id == id));
+    let rivalry = windows.rivalry.is_open();
+    let asks = rivalry
+        || event
+            .shown
+            .is_some_and(|id| open.iter().any(|o| o.id == id));
+    let by_hand = if rivalry {
+        windows.rivalry.by_hand()
+    } else {
+        event.by_hand
+    };
     if asks && !event.paused {
         if !stood {
             if !shared {
                 session.send(Command::Speed(state.toggle_pause(pace)));
                 windows.event.paused = true;
             }
-        } else if !event.by_hand && (!shared || *inherited) {
+        } else if !by_hand && (!shared || *inherited) {
             // партия, сохранённая с открытым ивентом, уже стоит: после ответа время пойдёт.
             // Паузу самого игрока окно не снимает
             windows.event.paused = true;
         }
-    } else if event.shown.is_none() && event.paused {
+    } else if event.shown.is_none() && !rivalry && event.paused {
         if pace.selected == Speed::Paused {
             session.send(Command::Speed(state.toggle_pause(pace)));
         }

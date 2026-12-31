@@ -110,9 +110,10 @@ fn company(out: &mut Vec<Line>, country: &Country, game: &Game, page: usize) {
             By::Player => tr!("Ваш ответ"),
             By::Chance => tr!("Выбрано случайно"),
             By::Managers => tr!("Решил управляющий делами"),
+            By::Staff => tr!("Решил кадровик"),
         };
         out.push(Line::Text(super::pair(how, solved.choice().label)));
-        let change = event::changes(solved.reputation, solved.money, solved.outcome().brand);
+        let change = event::changes(solved.reputation, solved.money, solved.outcome());
         out.push(Line::Text(solved.outcome().text.into()));
         out.push(event::tinted(
             event::verdict(solved.outcome(), solved.money),

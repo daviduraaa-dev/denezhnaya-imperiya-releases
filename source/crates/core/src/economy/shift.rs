@@ -174,6 +174,10 @@ impl<'a> Shift<'a> {
         self.company.unit(at).expect("отдел существует")
     }
 
+    fn building(&self, id: BuildingId) -> &OwnedBuilding {
+        self.company.building(id).expect("здание существует")
+    }
+
     fn unit_mut(&mut self, at: UnitRef) -> &mut Unit {
         self.company.unit_mut(at).expect("отдел существует")
     }
@@ -196,6 +200,7 @@ impl<'a> Shift<'a> {
         let upkeep = def.upkeep * self.today.cities.fees(site.city_id);
         self.company.spend_at(id, upkeep);
         let city = self.today.cities.get(site.city_id);
+        let strike = self.company.buildings[i].spirit.strike > 0;
         for slot in 0..self.company.buildings[i].units.len() {
             let Some(unit) = &mut self.company.buildings[i].units[slot] else {
                 continue;
@@ -205,7 +210,12 @@ impl<'a> Shift<'a> {
                 let salary = unit.salary.unwrap_or(city.wage);
                 unit.qualification =
                     drift(unit.qualification, salary, city.wage, city.learn_rate());
-                let pay = unit.staff * salary / 30.0;
+                // бастующим не платят
+                let pay = if strike {
+                    0.0
+                } else {
+                    unit.staff * salary / 30.0
+                };
                 self.company.spend_at(id, pay);
             }
         }
@@ -244,7 +254,7 @@ impl<'a> Shift<'a> {
         unit.kind.effective_capacity(
             unit.level,
             unit.product,
-            unit.staffing(),
+            self.building(at.building).effort(unit),
             &company.stats,
             &company.studied,
         )
@@ -504,6 +514,7 @@ impl<'a> Shift<'a> {
 
     /// Очки исследований за день: работники × (0.5 + квалификация / 100); идут в следующий этап.
     fn study(&mut self, at: UnitRef, line: Line, mul: f64) {
+        let mul = mul * self.building(at.building).spirit.pace();
         let unit = self.unit_mut(at);
         let points = unit.staff * (0.5 + unit.qualification / 100.0) * mul;
         unit.report.done = (points * 10.0).floor() / 10.0;
@@ -613,7 +624,8 @@ impl<'a> Shift<'a> {
         let country = self.today.country;
         let building = self.company.building(from.building);
         let Some(origin) = building
-            .filter(|b| !b.stored)
+            // бастующие ничего не отгружают
+            .filter(|b| !b.stored && b.spirit.strike == 0)
             .and_then(|b| country.city_of(b.plot))
         else {
             return 0.0;
@@ -710,6 +722,13 @@ impl<'a> Shift<'a> {
             return false;
         };
         let fuel = trip_fuel(self.today.country, haulier, n, (from, to));
+        if self
+            .company
+            .building(at.building)
+            .is_none_or(|b| b.spirit.idle())
+        {
+            return false;
+        }
         let Some(unit) = self.company.unit_mut(at) else {
             return false;
         };

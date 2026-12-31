@@ -26,18 +26,14 @@ impl Plugin for NavigationPlugin {
                 apply_display.run_if(resource_changed::<Preferences>),
             ),
         )
-        .add_systems(
-            PostUpdate,
-            (
-                record_vsync.run_if(resource_exists::<Session>),
-                finish.run_if(resource_exists::<SaveState>),
-            ),
-        );
+        .add_systems(PostUpdate, record_vsync.run_if(resource_exists::<Session>))
+        // в самом конце кадра: раньше город исчезал, пока людям и машинам ещё меняли вид, и игра падала
+        .add_systems(Last, finish.run_if(resource_exists::<SaveState>));
     }
 }
 
-fn load_catalog(commands: Commands, menu: Res<Lobby>, country: Res<GameCountry>) {
-    if (menu.is_added() || country.is_added()) && menu.needs_catalog() {
+fn load_catalog(commands: Commands, mut menu: ResMut<Lobby>, country: Res<GameCountry>) {
+    if menu.bypass_change_detection().due_scan() {
         lobby::scan(commands, country.0.clone());
     }
 }

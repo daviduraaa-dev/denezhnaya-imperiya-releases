@@ -160,6 +160,7 @@ impl World {
         let p = &self.companies[id.index()].portfolio;
         self.holdings(id) - p.margin
             + p.reserved_cash()
+            + self.escrow(id)
             + p.ofz.iter().map(|b| b.amount).sum::<f64>()
             + p.bonds.values().sum::<f64>()
     }
@@ -246,28 +247,18 @@ impl World {
         }
     }
 
-    /// Банк уже выдал новой компании стартовые деньги. Резервы прежней компании
-    /// отходят бирже, встречные заявки остальных участников возвращаются владельцам.
-    pub(crate) fn close_portfolio(&mut self, id: CompanyId, old: Portfolio) {
-        self.exchange.cash += old.reserved_cash();
+    /// Снять бумагу с торгов: держатели, включая биржу, получают `price` за акцию, заявки и
+    /// вложения возвращаются. Своих акций у компании к этому времени уже нет.
+    pub(crate) fn delist(&mut self, id: CompanyId, price: f64) {
         let stock = Stock::Public(id);
-        for (s, n) in old.shares {
-            if s != stock
-                && let Some(r) = self.exchange.listings.get_mut(&s)
-            {
-                r.inventory += n;
-            }
-        }
         if !self.exchange.listings.contains_key(&stock) {
             return;
         }
-        let name = self.companies[id.index()].name.clone();
         for i in 0..self.companies.len() {
             self.settle_options(CompanyId(i as u32), Some(stock));
             let c = &mut self.companies[i];
             let p = &mut c.portfolio;
-            let held = p.shares.remove(&stock).is_some();
-            let bonds = p.bonds.remove(&id).is_some();
+            let held = p.shares.remove(&stock).unwrap_or_default();
             p.orders.retain(|o| {
                 if o.stock == stock && o.side == Side::Buy {
                     c.cash += o.cost();
@@ -280,13 +271,18 @@ impl World {
                 }
                 o.issuer != id
             });
-            if held || bonds {
+            if held > 0 && price > 0.0 {
+                let sum = f64::from(held) * price;
+                c.cash += sum;
                 c.notify(phrase!(
-                    "Банкротство АО «{name}»: бумаги списаны",
-                    name = &name
+                    "Биржа: за {count} акций выплачено {sum}",
+                    count = held,
+                    sum = money(sum)
                 ));
             }
         }
-        self.exchange.listings.remove(&stock);
+        if let Some(listing) = self.exchange.listings.remove(&stock) {
+            self.exchange.cash += f64::from(listing.inventory) * price;
+        }
     }
 }

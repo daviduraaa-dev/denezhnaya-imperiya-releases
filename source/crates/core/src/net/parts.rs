@@ -22,6 +22,7 @@ use crate::journal::{DAYS, Day};
 use crate::managers::Managers;
 use crate::setup::Setup;
 use crate::simulation::Snapshot;
+use crate::spirit::Spirit;
 use crate::{CityId, Company, CompanyId, Country, Game};
 
 /// Части одной партии: номер и байты.
@@ -33,6 +34,7 @@ const FIRMS: u32 = 2;
 const NEWS: u32 = 3;
 const EXCHANGE: u32 = 4;
 const PRICES: u32 = 5;
+const RIVALRY: u32 = 6;
 const COMPANIES: u32 = 1 << 16;
 /// Дневники: [`DAYS`] частей на компанию.
 const JOURNALS: u32 = 1 << 24;
@@ -96,6 +98,7 @@ pub(super) fn split(game: &Game, player: CompanyId) -> Option<Parts> {
     parts.insert(FIRMS, bytes(&world.firms));
     parts.insert(NEWS, bytes(&world.news));
     parts.insert(EXCHANGE, bytes(&world.exchange));
+    parts.insert(RIVALRY, bytes(&world.rivalry));
     // цена дня всегда на одном месте кольца: за день меняется одно число на бумагу
     let day = world.cities.day as usize;
     let rings: Vec<(Stock, Vec<f64>)> = world
@@ -114,7 +117,13 @@ pub(super) fn split(game: &Game, player: CompanyId) -> Option<Parts> {
     for (i, company) in (0..).zip(&world.companies) {
         parts.insert(
             COMPANIES + i,
-            bytes(&(company, &company.affairs, &company.managers, company.away)),
+            bytes(&(
+                company,
+                &company.affairs,
+                &company.managers,
+                company.away,
+                company.spirits(),
+            )),
         );
         for day in &company.journal.days {
             let slot = day.day % DAYS as u32;
@@ -205,8 +214,16 @@ pub(super) fn join(parts: &Parts, pace: Pace, country: &Country) -> io::Result<S
     }
     let mut companies = Vec::new();
     for (_, data) in parts.range(COMPANIES..JOURNALS) {
-        let (mut company, affairs, managers, away): (Company, Affairs, Managers, bool) =
-            read(data)?;
+        let (mut company, affairs, managers, away, spirits): (
+            Company,
+            Affairs,
+            Managers,
+            bool,
+            Vec<Spirit>,
+        ) = read(data)?;
+        if !company.set_spirits(spirits) {
+            return Err(invalid(Key("Не удаётся прочитать партию")));
+        }
         (company.affairs, company.away) = (affairs, away);
         company.managers = managers;
         companies.push(company);
@@ -231,6 +248,7 @@ pub(super) fn join(parts: &Parts, pace: Pace, country: &Country) -> io::Result<S
         exchange,
         setup: head.setup,
         bots: head.bots,
+        rivalry: read(part(RIVALRY)?)?,
     };
     let others = head.others.into_iter();
     let seats = others.map(|(name, player, looks)| Seat::seen(name, player, looks));
@@ -291,6 +309,8 @@ mod tests {
                 assert_eq!(seen.company().buildings.len(), 2);
                 // мир тот же, кроме незаконченных записей дневника
                 assert_eq!(bytes(&seen.world), bytes(&game.world));
+                assert!(seen.world.rivalry == game.world.rivalry);
+                assert_eq!(seen.world.rivalry.stories.is_empty(), day <= 40);
                 for (a, b) in seen.world.companies.iter().zip(&game.world.companies) {
                     assert!(a.affairs == b.affairs && a.away == b.away);
                     assert!(a.journal.days == b.journal.days);
@@ -300,6 +320,11 @@ mod tests {
                 // чужие ключи входа не ушли
                 assert!(!packed.windows(16).any(|w| w == [7; 16]));
                 assert!(got.values().all(|p| !p.windows(16).any(|w| w == [7; 16])));
+            }
+            if day == 40 {
+                // разорение соперника гость тоже увидит
+                let bot = game.world.bots[0].company;
+                game.world.wind_up(bot);
             }
             game.run_day(&country, &pool);
         }

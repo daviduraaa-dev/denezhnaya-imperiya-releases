@@ -288,7 +288,7 @@ impl World {
                 .industry()
                 .is_some_and(|i| i.def().products.iter().any(|p| p.def().demand > 0.0)),
             Effect::Wholesale(_) => s.industry().is_some(),
-            _ => *s != Sector::General,
+            _ => !matches!(s, Sector::General | Sector::Staff),
         };
         let sector = def.narrow.then(|| {
             if kind == CampaignKind::Colds {

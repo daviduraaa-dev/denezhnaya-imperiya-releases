@@ -27,6 +27,7 @@ use crate::country::{CityId, Country, FirmId};
 use crate::finance::{Exchange, bank_offers, key_rate, open_fleets};
 use crate::products::Product;
 use crate::random::Random;
+use crate::rivalry::Rivalry;
 use crate::setup::Setup;
 
 pub use cities::{Cities, CityState};
@@ -56,6 +57,10 @@ pub enum Purpose {
     Campaigns = 6,
     /// Условия городских банков: (0, город).
     Lenders = 7,
+    /// Корпорации, которые становятся компаниями: (день, 0).
+    Rivals = 8,
+    /// Просьбы сотрудников, рекорды смен и ответы ботов: (день, номер компании и ивента).
+    Spirit = 20,
 }
 
 impl Purpose {
@@ -80,6 +85,9 @@ pub struct World {
     pub setup: Setup,
     /// Компании-боты, по возрастанию номеров.
     pub bots: Vec<Bot>,
+    /// Скупки, поглощения и победа; в партию пишется отдельно, см. [`crate::save`].
+    #[serde(skip)]
+    pub rivalry: Rivalry,
 }
 
 impl World {
@@ -95,6 +103,7 @@ impl World {
             news: News::default(),
             setup: Setup::alone(),
             bots: Vec::new(),
+            rivalry: Rivalry::default(),
         }
     }
 
@@ -168,19 +177,15 @@ impl World {
             let worth = self.net_worth(id);
             let company = &mut self.companies[id.index()];
             if company.bank_day(country, key, worth) {
-                // Сначала отделяем все старые портфели. Если обанкротились оба участника,
-                // возврат по заявке не должен попасть на счёт вновь созданной компании.
-                bankrupts.push((id, std::mem::take(&mut company.portfolio)));
-                company.go_bankrupt();
+                bankrupts.push(id);
             }
             let bot = self.bots.binary_search_by_key(&id, |b| b.company).is_ok();
             company.close_day(bot);
         }
         self.settle_banks();
         self.settle_freight();
-        for (id, portfolio) in bankrupts {
-            self.forget_bank_client(id);
-            self.close_portfolio(id, portfolio);
+        for id in bankrupts {
+            self.wind_up(id);
         }
     }
 

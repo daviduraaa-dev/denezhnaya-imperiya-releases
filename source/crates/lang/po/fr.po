@@ -246,6 +246,11 @@ msgstr "Immobilier{m}"
 msgid "Компания"
 msgstr "Entreprise"
 
+#. Отрасль ивента: просьбы и забастовки персонала
+#: crates/core/src/affairs/catalog.rs
+msgid "Сотрудники"
+msgstr "Personnel"
+
 #. Заголовок ивента
 #: crates/core/src/affairs/industries.rs
 msgid "Болезнь на ферме"
@@ -1397,7 +1402,7 @@ msgid "Премии мало: забастовка продлилась ещё �
 msgstr "La prime ne suffit pas : la grève a duré une semaine de plus."
 
 #. Кнопка: ответ игрока на ивент, инфинитив
-#: crates/core/src/affairs/industries.rs
+#: crates/core/src/affairs/industries.rs | crates/core/src/affairs/staff.rs
 msgid "Ждать"
 msgstr "Attendre"
 
@@ -2790,6 +2795,10 @@ msgid "Этот ивент уже решён"
 msgstr "Cet événement est déjà réglé"
 
 #: crates/core/src/affairs/mod.rs
+msgid "Этого предприятия больше нет"
+msgstr "Cet établissement n’existe plus"
+
+#: crates/core/src/affairs/mod.rs
 msgid "Нет такого ответа"
 msgstr "Cette réponse n’existe pas"
 
@@ -3582,7 +3591,7 @@ msgstr "Accord trouvé : un parking gratuit."
 msgid "Разговор вышел громким, часть людей съехала."
 msgstr "Le ton est monté, une partie des locataires est partie."
 
-#: crates/core/src/affairs/services.rs | crates/game/src/person/minigame.rs | crates/game/src/windows/exchange.rs
+#: crates/core/src/affairs/services.rs | crates/core/src/affairs/staff.rs | crates/game/src/person/minigame.rs | crates/game/src/windows/exchange.rs
 msgid "Отказать"
 msgstr "Refuser"
 
@@ -3811,7 +3820,7 @@ msgstr "Reconnaître et indemniser"
 msgid "Клиенты оценили честность."
 msgstr "Les clients ont apprécié votre honnêteté."
 
-#: crates/core/src/affairs/services.rs | crates/game/src/network.rs
+#: crates/core/src/affairs/services.rs | crates/game/src/company.rs | crates/game/src/network.rs
 msgid "Скрыть"
 msgstr "Cacher"
 
@@ -3959,6 +3968,262 @@ msgstr "L’hôpital a reçu tout ce qu’il lui fallait."
 #: crates/core/src/affairs/services.rs
 msgid "Деньги собрали жители города."
 msgstr "Les habitants de la ville ont réuni la somme."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Угроза забастовки"
+msgstr "Menace de grève"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Рабочий дух на предприятии почти на нуле. Люди говорят: если ничего не изменится, они перестанут работать."
+msgstr "Le moral de l’établissement est presque à zéro. Les employés préviennent : si rien ne change, ils cesseront le travail."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Выплатить надбавку"
+msgstr "Verser un supplément"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Надбавку раздали, и люди вернулись к делу."
+msgstr "Le supplément est versé, et chacun s’est remis au travail."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Провести переговоры"
+msgstr "Négocier"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Вы услышали людей, а они — вас. Забастовки не будет."
+msgstr "Vous les avez écoutés, et ils vous ont écouté aussi. Il n’y aura pas de grève."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Договориться не вышло. Началась забастовка."
+msgstr "Aucun accord n’a été trouvé. La grève commence."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Вы отказали. Началась забастовка."
+msgstr "Vous avez refusé. La grève commence."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Забастовка"
+msgstr "Grève"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Предприятие стоит: сотрудники вышли на улицу с плакатами. Зарплату им в эти дни не платят."
+msgstr "L’établissement est à l’arrêt : le personnel est dans la rue avec des pancartes. Ces jours-là ne sont pas payés."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Выполнить требования"
+msgstr "Satisfaire les demandes"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Люди получили то, что просили, и вышли на работу."
+msgstr "Les employés ont obtenu ce qu’ils demandaient et repris le travail."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Предложить половину"
+msgstr "Proposer la moitié"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Сошлись на половине. Предприятие снова работает."
+msgstr "Accord trouvé sur la moitié. L’établissement tourne à nouveau."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Половины людям мало. Забастовка идёт дальше."
+msgstr "La moitié ne leur suffit pas. La grève continue."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Вы ждёте. Забастовка кончится сама, но обиду запомнят."
+msgstr "Vous attendez. La grève finira d’elle-même, mais la rancune restera."
+
+#: crates/core/src/affairs/staff.rs
+msgid "На работе душно"
+msgstr "On étouffe au travail"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Старая вентиляция не справляется, и к обеду нечем дышать."
+msgstr "La vieille ventilation ne suffit plus : à midi, l’air est irrespirable."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Поставить новую вентиляцию"
+msgstr "Installer une ventilation neuve"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Дышать стало легко, и работать тоже."
+msgstr "On respire mieux, et on travaille mieux aussi."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Раздать вентиляторы"
+msgstr "Distribuer des ventilateurs"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Стало немного лучше."
+msgstr "C’est un peu mieux."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Ничего не менять"
+msgstr "Ne rien changer"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Окна открыли сами, но обиделись."
+msgstr "Ils ont ouvert les fenêtres eux-mêmes, mais l’ont mal pris."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Люди просят обеды"
+msgstr "Le personnel demande des repas"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Рядом негде поесть, и сотрудники просят кормить их на работе."
+msgstr "Il n’y a nulle part où manger à côté, et le personnel demande des repas sur place."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Открыть столовую"
+msgstr "Ouvrir une cantine"
+
+#: crates/core/src/affairs/staff.rs
+msgid "В столовой каждый день очередь за супом."
+msgstr "Chaque jour, on fait la queue pour la soupe à la cantine."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Договориться с соседним кафе"
+msgstr "S’entendre avec le café voisin"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Кафе возит обеды вовремя, и все сыты."
+msgstr "Le café livre les repas à l’heure, et tout le monde mange à sa faim."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Обеды приезжают холодными."
+msgstr "Les repas arrivent froids."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Люди носят еду из дома и ворчат."
+msgstr "Chacun apporte son repas et ronchonne."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Слишком много переработок"
+msgstr "Trop d’heures supplémentaires"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Третью неделю подряд сотрудников просят остаться допоздна."
+msgstr "Pour la troisième semaine de suite, on demande au personnel de rester tard."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Заплатить вдвойне"
+msgstr "Payer double"
+
+#: crates/core/src/affairs/staff.rs
+msgid "За двойную оплату никто не против."
+msgstr "Payé double, personne ne se plaint."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Отпускать всех вовремя"
+msgstr "Libérer tout le monde à l’heure"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Часть заказов ушла, зато люди отдохнули."
+msgstr "Des commandes sont perdues, mais les gens se sont reposés."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Попросить потерпеть"
+msgstr "Demander de patienter"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Люди вошли в положение."
+msgstr "Les gens se sont montrés compréhensifs."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Терпение кончилось: все устали и злятся."
+msgstr "La patience est à bout : tout le monde est fatigué et en colère."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Ссора с начальником смены"
+msgstr "Dispute avec le chef d’équipe"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Начальник смены кричит на людей, и трое уже собрались увольняться."
+msgstr "Le chef d’équipe crie sur les gens, et trois personnes sont prêtes à partir."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Сменить начальника"
+msgstr "Remplacer le chef"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Новый начальник говорит спокойно, и его слушают."
+msgstr "Le nouveau chef parle calmement, et on l’écoute."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Помирить их"
+msgstr "Les réconcilier"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Все извинились и пожали руки."
+msgstr "Tous se sont excusés et serré la main."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Помирить не вышло, стало только хуже."
+msgstr "La réconciliation a échoué, c’est encore pire."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Не вмешиваться"
+msgstr "Ne pas s’en mêler"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Люди решили, что вам всё равно."
+msgstr "Les gens en ont conclu que cela vous est égal."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Сотрудники придумали улучшение"
+msgstr "Une idée du personnel"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Смена нарисовала, как переставить оборудование, чтобы меньше ходить."
+msgstr "L’équipe a dessiné un plan pour déplacer le matériel et moins marcher."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Попробовать"
+msgstr "Essayer"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Идея сработала: времени уходит меньше."
+msgstr "L’idée fonctionne : on gagne du temps."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Идея не сработала, но людей выслушали."
+msgstr "L’idée n’a pas marché, mais les gens ont été écoutés."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Дать приз за идею"
+msgstr "Récompenser l’idée"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Приз повесили на стену, все довольны."
+msgstr "Le prix est accroché au mur, tout le monde est content."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Больше никто ничего не предлагает."
+msgstr "Plus personne ne propose rien."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Команда едет на турнир"
+msgstr "L’équipe part en tournoi"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Сотрудники собрали футбольную команду и просят помочь с формой."
+msgstr "Le personnel a monté une équipe de football et demande de l’aide pour les maillots."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Купить форму и автобус"
+msgstr "Payer les maillots et le bus"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Команда привезла кубок с вашим названием."
+msgstr "L’équipe a rapporté une coupe à votre nom."
+
+#: crates/core/src/affairs/staff.rs
+msgid "Отпустить на день"
+msgstr "Leur donner la journée"
+
+#: crates/core/src/affairs/staff.rs
+msgid "Съездили за свой счёт и остались довольны."
+msgstr "Ils y sont allés à leurs frais et en sont revenus contents."
 
 #. Название вымышленной компании-соперника
 #: crates/core/src/bots/mod.rs
@@ -4444,7 +4709,7 @@ msgstr "{kind} : construction terminée pour {cost}"
 msgid "Здание в залоге"
 msgstr "Ce bâtiment sert de garantie"
 
-#: crates/core/src/command/business.rs | crates/core/src/command/mod.rs
+#: crates/core/src/command/business.rs | crates/core/src/command/mod.rs | crates/core/src/spirit.rs
 msgid "Здание не найдено"
 msgstr "Bâtiment introuvable"
 
@@ -4464,7 +4729,7 @@ msgstr "Ce n’est pas un bien immobilier"
 msgid "Достигнута максимальная высота"
 msgstr "Hauteur maximale atteinte"
 
-#: crates/core/src/command/business.rs | crates/core/src/command/mod.rs | crates/core/src/command/person.rs
+#: crates/core/src/command/business.rs | crates/core/src/command/mod.rs | crates/core/src/command/person.rs | crates/core/src/spirit.rs
 msgid "Город не найден"
 msgstr "Ville introuvable"
 
@@ -4544,7 +4809,7 @@ msgstr "Service mis à jour"
 msgid "Подтвердить можно через 5 секунд после входа"
 msgstr "Confirmation possible 5 secondes après la connexion"
 
-#: crates/core/src/command/mod.rs | crates/core/src/save.rs | crates/core/src/simulation.rs | crates/game/src/windows/news.rs
+#: crates/core/src/command/mod.rs | crates/core/src/naming.rs | crates/core/src/save.rs | crates/core/src/simulation.rs | crates/game/src/lobby/company.rs | crates/game/src/windows/news.rs
 msgid "Моя компания"
 msgstr "Mon entreprise"
 
@@ -4564,7 +4829,7 @@ msgstr "Ce nom est pris par un autre joueur"
 msgid "В партии нет места для ещё одной компании"
 msgstr "Il n’y a plus de place pour une entreprise dans la partie"
 
-#: crates/core/src/command/mod.rs | crates/core/src/simulation.rs
+#: crates/core/src/command/mod.rs | crates/core/src/naming.rs | crates/core/src/simulation.rs | crates/game/src/lobby/company.rs
 msgid "Компания {nickname}"
 msgstr "Société {nickname}"
 
@@ -4584,7 +4849,7 @@ msgstr "Seul l’hôte règle la vitesse du temps et la pause"
 msgid "Это меняет только хозяин партии"
 msgstr "Seul l’hôte peut modifier cela"
 
-#: crates/core/src/command/mod.rs | crates/core/src/finance/exchange/orders.rs | crates/core/src/finance/exchange/risk.rs
+#: crates/core/src/command/mod.rs | crates/core/src/finance/exchange/orders.rs | crates/core/src/finance/exchange/risk.rs | crates/core/src/rivalry/bid.rs
 msgid "Компания не найдена"
 msgstr "Entreprise introuvable"
 
@@ -4611,6 +4876,11 @@ msgstr "Mode d’affichage modifié"
 #: crates/core/src/command/mod.rs | crates/core/src/net/client.rs
 msgid "Настройки сохранены"
 msgstr "Paramètres enregistrés"
+
+#. Ответ на кнопку «Продолжить игру» после победы или разорения
+#: crates/core/src/command/mod.rs
+msgid "Игра продолжается"
+msgstr "La partie continue"
 
 #: crates/core/src/command/mod.rs
 msgid "Не хватает денег, нужно {amount}"
@@ -5778,6 +6048,18 @@ msgstr "Vendu aux clients : {amount} u."
 msgid "{text} · {name}: новый уровень {level}!"
 msgstr "{text} · {name} : nouveau niveau {level} !"
 
+#: crates/core/src/erase.rs
+msgid "Партия открыта в другом окне игры. Сначала закройте её там"
+msgstr "Cette partie est ouverte dans une autre fenêtre. Fermez-la d’abord"
+
+#: crates/core/src/erase.rs
+msgid "Файл {file}: {reason}"
+msgstr "Fichier {file} : {reason}"
+
+#: crates/core/src/erase.rs
+msgid "Осталось файлов: {left}"
+msgstr "Fichiers restants : {left}"
+
 #: crates/core/src/finance/bank.rs
 msgid "Не больше {max_deposits} вкладов"
 msgstr "{max_deposits} dépôts au maximum"
@@ -6097,9 +6379,10 @@ msgstr "{stage} : il faut un capital de {need} (actuel : {worth})"
 msgid "Компания стала {stage}: {perks}"
 msgstr "Nouveau statut : {stage}. {^perks}"
 
+#. Журнал компании: её акции выкупили при поглощении или закрытии компании-эмитента
 #: crates/core/src/finance/exchange/mod.rs
-msgid "Банкротство АО «{name}»: бумаги списаны"
-msgstr "Faillite de la société cotée « {name} » : titres annulés"
+msgid "Биржа: за {count} акций выплачено {sum}"
+msgstr "Bourse : {sum} versés pour {count} actions"
 
 #: crates/core/src/finance/exchange/orders.rs
 msgid "Биржа: продано {count} акций по {price}"
@@ -6137,6 +6420,11 @@ msgstr "De 1 à 1 000 000 d’actions"
 msgid "Неверная цена"
 msgstr "Prix incorrect"
 
+#. Отказ
+#: crates/core/src/finance/exchange/orders.rs
+msgid "Пока компанию скупают, свои акции не выкупить"
+msgstr "Impossible de racheter vos propres actions pendant une OPA"
+
 #: crates/core/src/finance/exchange/orders.rs
 msgid "Свои акции с плечом не покупают"
 msgstr "On n’achète pas ses propres actions à crédit"
@@ -6145,13 +6433,18 @@ msgstr "On n’achète pas ses propres actions à crédit"
 msgid "Плечо не больше ×2"
 msgstr "Levier de ×2 au maximum"
 
-#: crates/core/src/finance/exchange/orders.rs
+#: crates/core/src/finance/exchange/orders.rs | crates/core/src/rivalry/bid.rs
 msgid "Не хватает денег: нужно {cost}"
 msgstr "Fonds insuffisants : il faut {cost}"
 
 #: crates/core/src/finance/exchange/orders.rs
 msgid "Контроль остаётся у владельца: продать можно до 49%"
 msgstr "Le propriétaire garde le contrôle : vente possible jusqu’à 49 %"
+
+#. Отказ. Скупка — предложение выкупить все акции чужой компании (takeover bid), она длится 60 дней
+#: crates/core/src/finance/exchange/orders.rs
+msgid "Пока идёт скупка, этот пакет не продать"
+msgstr "Ces actions ne peuvent pas être vendues pendant l’OPA"
 
 #: crates/core/src/finance/exchange/orders.rs
 msgid "Недостаточно свободных акций"
@@ -6519,12 +6812,12 @@ msgid "Кадровик"
 msgstr "Responsable du personnel"
 
 #: crates/core/src/managers.rs
-msgid "Держит зарплаты отделов вровень со средней по городу. Где не хватает людей и свободных рук в городе нет, платит больше, потом возвращает обычную."
-msgstr "Il aligne les salaires des services sur la moyenne de la ville. S’il manque du monde et que la ville n’a plus de main-d’œuvre libre, il paie davantage, puis revient au salaire normal."
+msgid "Держит зарплаты отделов вровень со средней по городу. Где не хватает людей и свободных рук в городе нет, платит больше, потом возвращает обычную. Следит за рабочим духом: отвечает на просьбы сотрудников, даёт премии и праздники там, где дух низкий."
+msgstr "Il aligne les salaires des services sur la moyenne de la ville. S’il manque du monde et que la ville n’a plus de main-d’œuvre libre, il paie davantage, puis revient au salaire normal. Il veille au moral : il répond aux demandes du personnel et offre primes et fêtes là où le moral est bas."
 
 #: crates/core/src/managers.rs
-msgid "Отделы не открывает и не закрывает, их уровни не меняет."
-msgstr "Il n’ouvre ni ne ferme de services et ne change pas leur niveau."
+msgid "Выходных не даёт, потому что предприятие стояло бы. Если денег на забастовку не хватает, решаете вы. Отделы не открывает и не закрывает, их уровни не меняет."
+msgstr "Il ne donne pas de jours de repos, car l’établissement serait à l’arrêt. Si l’argent manque pour régler une grève, c’est à vous de décider. Il n’ouvre ni ne ferme de services et ne change pas leur niveau."
 
 #: crates/core/src/managers.rs
 msgid "Логист"
@@ -6567,6 +6860,10 @@ msgid "Самый быстрый не дороже, % от обычной цен
 msgstr "Prix maximal du plus rapide, % du prix habituel"
 
 #: crates/core/src/managers.rs
+msgid "На рабочий дух, $ в месяц"
+msgstr "Pour le moral, $ par mois"
+
+#: crates/core/src/managers.rs
 msgid "{name} уже нанят"
 msgstr "{name} : déjà embauché"
 
@@ -6597,6 +6894,26 @@ msgstr "{limit} : de {min} à {max}"
 #: crates/core/src/managers.rs
 msgid "Предел изменён, менеджеры учтут его при следующем обходе"
 msgstr "Limite modifiée, les responsables en tiendront compte à leur prochaine tournée"
+
+#: crates/core/src/naming.rs
+msgid "Введите название компании"
+msgstr "Saisissez le nom de l’entreprise"
+
+#: crates/core/src/naming.rs
+msgid "Название — до {name} знаков"
+msgstr "Nom : {name} caractères maximum"
+
+#: crates/core/src/naming.rs
+msgid "В названии нужны буквы или цифры, без служебных символов"
+msgstr "Le nom doit contenir des lettres ou des chiffres, sans caractères spéciaux invisibles"
+
+#: crates/core/src/naming.rs
+msgid "Название «{name}» уже занято, выберите другое"
+msgstr "Le nom « {name} » est déjà pris, choisissez-en un autre"
+
+#: crates/core/src/naming.rs
+msgid "Компания теперь называется «{name}»"
+msgstr "L’entreprise s’appelle désormais « {name} »"
 
 #: crates/core/src/net/chat.rs
 msgid "Хозяин отключил вам чат"
@@ -8254,6 +8571,146 @@ msgstr "Assistant vocal"
 msgid "ИИ-советник по финансам"
 msgstr "Conseiller financier IA"
 
+#. Новость
+#: crates/core/src/rivalry/absorb.rs
+msgid "«{by}» поглотила «{company}» за {paid}. Получено зданий — {buildings}, денег — {cash}, долгов — {debt}."
+msgstr "« {by} » a absorbé « {company} » pour {paid}. Reçu : bâtiments — {buildings}, argent — {cash}, dettes — {debt}."
+
+#. Отказ
+#: crates/core/src/rivalry/bid.rs
+msgid "Скупить можно только чужое АО"
+msgstr "Une OPA ne peut viser que la société cotée d’un autre"
+
+#. Отказ
+#: crates/core/src/rivalry/bid.rs
+msgid "Поглощать другие компании может только АО"
+msgstr "Seule une société cotée peut en absorber d’autres"
+
+#. Отказ
+#: crates/core/src/rivalry/bid.rs
+msgid "Нужен пакет от {share}% акций"
+msgstr "Il faut au moins {share} % des actions"
+
+#. Отказ
+#: crates/core/src/rivalry/bid.rs
+msgid "Сначала погасите маржинальный долг"
+msgstr "Remboursez d’abord la dette sur marge"
+
+#. Отказ: игрок-друг вышел из партии
+#: crates/core/src/rivalry/bid.rs
+msgid "Владелец компании не в игре"
+msgstr "Le propriétaire de l’entreprise n’est pas en jeu"
+
+#. Отказ: у вас уже есть незаконченная скупка
+#: crates/core/src/rivalry/bid.rs
+msgid "Одна скупка уже идёт"
+msgstr "Vous avez déjà une OPA en cours"
+
+#. Отказ
+#: crates/core/src/rivalry/bid.rs
+msgid "Эту компанию уже скупают"
+msgstr "Cette entreprise fait déjà l’objet d’une OPA"
+
+#. Отказ. {day} — дата
+#: crates/core/src/rivalry/bid.rs
+msgid "Владелец недавно отбился: новая скупка — с {day}"
+msgstr "Le propriétaire a récemment repoussé une OPA : nouvelle offre possible à partir du {day}"
+
+#. Отказ: цена за акцию слишком мала
+#: crates/core/src/rivalry/bid.rs
+msgid "Цена скупки — от {price}"
+msgstr "Prix de l’OPA : au moins {price}"
+
+#. Отказ
+#: crates/core/src/rivalry/bid.rs
+msgid "Не хватает денег: за остальные акции нужно {escrow}"
+msgstr "Pas assez d’argent : il faut {escrow} pour les actions restantes"
+
+#. Новость: объявлена скупка. {day} — дата, когда она решится
+#: crates/core/src/rivalry/bid.rs
+msgid "«{by}» скупает «{company}»: {price} за акцию, срок — {day}."
+msgstr "« {by} » lance une OPA sur « {company} » : {price} par action, échéance le {day}."
+
+#. Ответ на действие
+#: crates/core/src/rivalry/bid.rs
+msgid "Скупка объявлена: внесено {escrow}, решится {day}"
+msgstr "OPA lancée : {escrow} déposés, issue le {day}"
+
+#. Отказ
+#: crates/core/src/rivalry/bid.rs
+msgid "Вашу компанию никто не скупает"
+msgstr "Personne n’a lancé d’OPA sur votre entreprise"
+
+#. Новость
+#: crates/core/src/rivalry/bid.rs
+msgid "«{company}» отбилась от «{by}»: выкупила пакет за {cost}."
+msgstr "« {company} » a repoussé « {by} » en rachetant ses actions pour {cost}."
+
+#. Ответ на действие
+#: crates/core/src/rivalry/bid.rs
+msgid "Скупка отбита: пакет выкуплен за {cost}"
+msgstr "OPA repoussée : actions rachetées pour {cost}"
+
+#. Журнал компании: игрок-друг ушёл из партии
+#: crates/core/src/rivalry/bid.rs
+msgid "Скупка «{company}» снята: владелец давно не в игре. Вам вернулось {sum}."
+msgstr "L’OPA sur « {company} » est annulée : son propriétaire est absent depuis trop longtemps. Vous récupérez {sum}."
+
+#. Новость
+#: crates/core/src/rivalry/grow.rs
+msgid "{name}: корпорация готовится строить свои предприятия и с {day} станет вашим соперником."
+msgstr "{name} : le groupe s’apprête à construire ses propres établissements et deviendra votre rival le {day}."
+
+#. Новость
+#: crates/core/src/rivalry/grow.rs
+msgid "{name}: корпорация строит свои предприятия: у вас новый соперник."
+msgstr "{name} : le groupe construit ses propres établissements : vous avez un nouveau rival."
+
+#. Новость о победе игрока
+#: crates/core/src/rivalry/mod.rs
+msgid "«{company}» поглотила последних соперников и осталась первой в стране."
+msgstr "« {company} » n’a plus de rivaux et devient la première entreprise du pays."
+
+#. Новость
+#: crates/core/src/rivalry/ruin.rs
+msgid "«{company}» разорилась: имущество продано, кредиторы и акционеры получили {paid}."
+msgstr "« {company} » a fait faillite : ses biens sont vendus, créanciers et actionnaires ont reçu {paid}."
+
+#. Новость
+#: crates/core/src/rivalry/ruin.rs
+msgid "«{company}» разорилась: кредиторам и акционерам не осталось ничего."
+msgstr "« {company} » a fait faillite : il ne reste rien pour les créanciers et les actionnaires."
+
+#. Журнал компании
+#: crates/core/src/rivalry/ruin.rs
+msgid "Биржа: держатель ваших облигаций разорился, они выкуплены за {sum}"
+msgstr "Bourse : le détenteur de vos obligations a fait faillite, elles sont rachetées pour {sum}"
+
+#. Журнал компании
+#: crates/core/src/rivalry/ruin.rs
+msgid "Биржа: эмитент облигаций разорился, выплачено {sum}"
+msgstr "Bourse : l’émetteur des obligations a fait faillite, {sum} versés"
+
+#. Предупреждение игроку о разорении
+#: crates/core/src/rivalry/ruin.rs
+msgid "Счёт «{company}» в минусе. Через {n} {n|день|дня|дней} банк начнёт продавать здания за полцены."
+msgstr "Le compte de « {company} » est à découvert. Dans {n} {n|jour|jours}, la banque commencera à vendre des bâtiments à moitié prix."
+
+#. Предупреждение игроку о разорении
+#: crates/core/src/rivalry/ruin.rs
+msgid "Счёт «{company}» давно в минусе: банк продаёт здания за полцены."
+msgstr "Le compte de « {company} » est à découvert depuis trop longtemps : la banque vend des bâtiments à moitié prix."
+
+#. Предупреждение игроку о разорении
+#: crates/core/src/rivalry/ruin.rs
+msgid "«{company}» просрочила кредит. Два пропущенных платежа — и банк продаст здание за полцены."
+msgstr "« {company} » a un impayé sur un prêt. Après deux échéances manquées, la banque vendra un bâtiment à moitié prix."
+
+#. Предупреждение игроку о разорении
+#: crates/core/src/rivalry/ruin.rs
+msgid "Кредитный рейтинг «{company}» почти нулевой. Ниже нуля при долгах — разорение."
+msgstr "La note de crédit de « {company} » est presque nulle. Sous zéro avec des dettes, c’est la faillite."
+
 #: crates/core/src/rules/logistics.rs
 msgid "свой автопарк ({kind})"
 msgstr "votre parc ({kind})"
@@ -8426,6 +8883,15 @@ msgstr "L’entreprise du joueur est absente"
 msgid "Менеджеры записаны не для всех компаний"
 msgstr "Il manque les responsables de certaines entreprises"
 
+#. Ошибка при открытии испорченной партии
+#: crates/core/src/save.rs
+msgid "Нет закрытой компании"
+msgstr "Une entreprise fermée est introuvable"
+
+#: crates/core/src/save.rs
+msgid "Рабочий дух записан не для всех зданий"
+msgstr "Le moral n’est pas enregistré pour tous les bâtiments"
+
 #: crates/core/src/save.rs
 msgid "Лишние данные в сохранении"
 msgstr "Données superflues dans la sauvegarde"
@@ -8497,6 +8963,155 @@ msgstr "Trop de commandes"
 #: crates/core/src/simulation.rs
 msgid "Расчёт игры остановлен"
 msgstr "Le calcul du jeu s’est arrêté"
+
+#: crates/core/src/spirit.rs
+msgid "Выдать премию"
+msgstr "Verser une prime"
+
+#: crates/core/src/spirit.rs
+msgid "Деньги радуют всех, но недолго."
+msgstr "L’argent fait plaisir à tous, mais pas longtemps."
+
+#: crates/core/src/spirit.rs
+msgid "Провести праздник"
+msgstr "Organiser une fête"
+
+#: crates/core/src/spirit.rs
+msgid "Недорого, но быстро забывается."
+msgstr "Pas cher, mais vite oublié."
+
+#: crates/core/src/spirit.rs
+msgid "Отремонтировать комнату отдыха"
+msgstr "Rénover la salle de repos"
+
+#: crates/core/src/spirit.rs
+msgid "Дорого, зато на целый год."
+msgstr "Cher, mais pour une année entière."
+
+#: crates/core/src/spirit.rs
+msgid "Обучить людей"
+msgstr "Former le personnel"
+
+#: crates/core/src/spirit.rs
+msgid "Ещё и поднимает квалификацию. Удержит её только зарплата."
+msgstr "Augmente aussi la qualification. Seul le salaire la maintiendra."
+
+#: crates/core/src/spirit.rs
+msgid "Дать выходной"
+msgstr "Donner un jour de repos"
+
+#: crates/core/src/spirit.rs
+msgid "Бесплатно, но завтра предприятие не работает."
+msgstr "Gratuit, mais l’établissement ne travaille pas demain."
+
+#. Причина рабочего духа, за ней число: «Зарплата +12»
+#: crates/core/src/spirit.rs
+msgid "зарплата"
+msgstr "salaire"
+
+#: crates/core/src/spirit.rs
+msgid "нехватка людей"
+msgstr "manque de personnel"
+
+#: crates/core/src/spirit.rs
+msgid "тревога из-за перемен"
+msgstr "inquiétude face aux changements"
+
+#: crates/core/src/spirit.rs
+msgid "стабильность"
+msgstr "stabilité"
+
+#: crates/core/src/spirit.rs
+msgid "неудачи компании"
+msgstr "échecs de l’entreprise"
+
+#: crates/core/src/spirit.rs
+msgid "успехи компании"
+msgstr "succès de l’entreprise"
+
+#: crates/core/src/spirit.rs
+msgid "компания в минусе"
+msgstr "entreprise à découvert"
+
+#: crates/core/src/spirit.rs
+msgid "премия"
+msgstr "prime"
+
+#. Причина рабочего духа: праздник на работе
+#: crates/core/src/spirit.rs
+msgid "праздник"
+msgstr "fête"
+
+#: crates/core/src/spirit.rs
+msgid "комната отдыха"
+msgstr "salle de repos"
+
+#. Причина рабочего духа: людей обучали
+#: crates/core/src/spirit.rs
+msgid "обучение"
+msgstr "formation"
+
+#. Причина рабочего духа: людям дали выходной
+#: crates/core/src/spirit.rs
+msgid "выходной"
+msgstr "jour de repos"
+
+#. Оценка рабочего духа
+#: crates/core/src/spirit.rs
+msgid "отличный"
+msgstr "excellent"
+
+#. Оценка рабочего духа
+#: crates/core/src/spirit.rs
+msgid "хороший"
+msgstr "bon"
+
+#. Оценка рабочего духа
+#: crates/core/src/spirit.rs
+msgid "обычный##рабочий дух"
+msgstr "normal"
+
+#. Оценка рабочего духа
+#: crates/core/src/spirit.rs
+msgid "низкий"
+msgstr "bas"
+
+#. Оценка рабочего духа
+#: crates/core/src/spirit.rs
+msgid "на грани забастовки"
+msgstr "au bord de la grève"
+
+#: crates/core/src/spirit.rs
+msgid "Здесь нет сотрудников"
+msgstr "Il n’y a pas de personnel ici"
+
+#: crates/core/src/spirit.rs
+msgid "Пока сотрудники бастуют, поднять дух нельзя"
+msgstr "Impossible de remonter le moral tant que le personnel est en grève"
+
+#: crates/core/src/spirit.rs
+msgid "Ещё действует, повторить можно через {left} дн."
+msgstr "Encore actif, à renouveler dans {left} j."
+
+#: crates/core/src/spirit.rs
+msgid "«{kind}»: смена идёт на рекорд! Завтра предприятие сделает на четверть больше"
+msgstr "« {kind} » : l’équipe vise un record ! Demain, l’établissement produira un quart de plus"
+
+#: crates/core/src/spirit.rs
+msgid "«{kind}»: забастовка закончилась, люди вернулись к работе"
+msgstr "« {kind} » : la grève est finie, le travail a repris"
+
+#: crates/core/src/spirit.rs
+msgid "«{kind}»: сотрудники передумали бастовать"
+msgstr "« {kind} » : le personnel renonce à la grève"
+
+#: crates/core/src/spirit.rs
+msgid "Не хватает денег, нужно {cost}"
+msgstr "Pas assez d’argent, il faut {cost}"
+
+#: crates/core/src/spirit.rs
+msgid "Рабочий дух сразу +{now}, его цель +{points}: тает за {days} дн."
+msgstr "Moral : +{now} tout de suite, sa cible +{points}, effet estompé en {days} j."
 
 #. Готовое предприятие в окне карты: название или состав
 #: crates/core/src/templates.rs
@@ -9381,6 +9996,34 @@ msgstr "{company} : hors ligne"
 msgid "Город"
 msgstr "Ville"
 
+#: crates/game/src/company.rs | crates/game/src/lobby/company.rs
+msgid "Ваша компания"
+msgstr "Votre entreprise"
+
+#: crates/game/src/company.rs | crates/game/src/lobby/company.rs
+msgid "Название"
+msgstr "Nom"
+
+#: crates/game/src/company.rs
+msgid "Enter — записать, Esc — оставить прежнее"
+msgstr "Entrée — enregistrer, Échap — garder l’ancien"
+
+#: crates/game/src/company.rs
+msgid "Щёлкните по названию, чтобы изменить его"
+msgstr "Cliquez sur le nom pour le modifier"
+
+#: crates/game/src/company.rs | crates/game/src/lobby/company.rs
+msgid "Выбираем файл…"
+msgstr "Choix du fichier…"
+
+#: crates/game/src/company.rs | crates/game/src/lobby/company.rs
+msgid "Загрузить свой логотип"
+msgstr "Charger votre propre logo"
+
+#: crates/game/src/company.rs | crates/game/src/lobby/company.rs
+msgid "PNG или JPEG, лучше квадратный"
+msgstr "PNG ou JPEG, de préférence carré"
+
 #. Единицы товара, коротко
 #: crates/game/src/graph.rs | crates/game/src/windows/reports.rs
 msgid "{n} ед."
@@ -9476,6 +10119,84 @@ msgstr "Choisi : ×{selected}   ·   actuel : ×{effective} à cause de la cha
 msgid "Введите число"
 msgstr "Saisissez un nombre"
 
+#: crates/game/src/lobby/company.rs
+msgid "Окно выбора файла не открылось. {reason}"
+msgstr "La fenêtre de choix du fichier ne s’est pas ouverte. {reason}"
+
+#: crates/game/src/lobby/company.rs | crates/game/src/logo.rs
+msgid "Картинка повреждена или записана необычным способом"
+msgstr "L’image est endommagée ou enregistrée dans un format inhabituel"
+
+#: crates/game/src/lobby/company.rs
+msgid "Так будет выглядеть новая компания. Если вы уже играли в этой партии, ваша компания останется прежней."
+msgstr "Voici l’aspect d’une nouvelle entreprise. Si vous avez déjà joué dans cette partie, votre entreprise ne change pas."
+
+#: crates/game/src/lobby/company.rs
+msgid "Дальше"
+msgstr "Suivant"
+
+#: crates/game/src/lobby/company.rs
+msgid "Открыть партию"
+msgstr "Ouvrir la partie"
+
+#. Мини-игра: закончить набор суммы
+#: crates/game/src/lobby/company.rs | crates/game/src/person/minigame.rs
+msgid "Готово"
+msgstr "Terminé"
+
+#: crates/game/src/lobby/company.rs | crates/game/src/lobby/friends.rs | crates/game/src/lobby/screen.rs | crates/game/src/map/panel.rs
+msgid "Назад"
+msgstr "Retour"
+
+#: crates/game/src/lobby/erase.rs
+msgid "Windows не ответила"
+msgstr "Windows n’a pas répondu"
+
+#: crates/game/src/lobby/erase.rs
+msgid "Партия {number} удалена"
+msgstr "Partie {number} supprimée"
+
+#: crates/game/src/lobby/erase.rs
+msgid "Партия {number} не удалена. {reason}"
+msgstr "La partie {number} n’a pas été supprimée. {reason}"
+
+#: crates/game/src/lobby/erase.rs
+msgid "Удалить партию?"
+msgstr "Supprimer la partie ?"
+
+#. Партия — сохранённая игра
+#: crates/game/src/lobby/erase.rs | crates/game/src/lobby/screen.rs
+msgid "Партия {number}"
+msgstr "Partie {number}"
+
+#: crates/game/src/lobby/erase.rs
+msgid "Дата в игре: {day}"
+msgstr "Date dans le jeu : {day}"
+
+#: crates/game/src/lobby/erase.rs
+msgid "Компания неизвестна: партия не открывается"
+msgstr "Entreprise inconnue : la partie ne s’ouvre pas"
+
+#: crates/game/src/lobby/erase.rs
+msgid "Удаляем…"
+msgstr "Suppression…"
+
+#: crates/game/src/lobby/erase.rs
+msgid "Все файлы этой партии попадут в корзину Windows. Пока корзину не очистили, их можно вернуть."
+msgstr "Tous les fichiers de cette partie iront dans la Corbeille de Windows. Tant qu’elle n’est pas vidée, vous pouvez les restaurer."
+
+#: crates/game/src/lobby/erase.rs | crates/game/src/lobby/screen.rs | crates/game/src/map/panel.rs
+msgid "Отмена"
+msgstr "Annuler"
+
+#: crates/game/src/lobby/erase.rs | crates/game/src/lobby/screen.rs
+msgid "Удалить"
+msgstr "Supprimer"
+
+#: crates/game/src/lobby/erase.rs
+msgid "Записана {date} в {time}"
+msgstr "Enregistrée le {date} à {time}"
+
 #. Игрок, который открыл партию по сети
 #: crates/game/src/lobby/friends.rs
 msgid "Хозяин"
@@ -9513,10 +10234,6 @@ msgstr "Rejoindre"
 msgid "Партию считает и хранит компьютер хозяина. Он же задаёт всем скорость и паузу."
 msgstr "L’ordinateur de l’hôte calcule et conserve la partie. C’est aussi l’hôte qui règle la vitesse et la pause pour tous."
 
-#: crates/game/src/lobby/friends.rs | crates/game/src/lobby/screen.rs | crates/game/src/map/panel.rs
-msgid "Назад"
-msgstr "Retour"
-
 #: crates/game/src/lobby/friends.rs
 msgid "{host} · игроков {players}"
 msgstr "{host} · {players} {players|joueur|joueurs}"
@@ -9537,6 +10254,10 @@ msgstr "Adresse"
 #: crates/game/src/lobby/friends.rs
 msgid "Код входа"
 msgstr "Code d’accès"
+
+#: crates/game/src/lobby/friends.rs
+msgid "Компания     {name}"
+msgstr "Entreprise     {name}"
 
 #: crates/game/src/lobby/friends.rs
 msgid "Войти"
@@ -9817,15 +10538,6 @@ msgstr "Mise à jour auto     {on}"
 msgid "Применить"
 msgstr "Appliquer"
 
-#: crates/game/src/lobby/screen.rs | crates/game/src/map/panel.rs
-msgid "Отмена"
-msgstr "Annuler"
-
-#. Партия — сохранённая игра
-#: crates/game/src/lobby/screen.rs
-msgid "Партия {number}"
-msgstr "Partie {number}"
-
 #: crates/game/src/lobby/screen.rs
 msgid "По умолчанию"
 msgstr "Par défaut"
@@ -9993,6 +10705,22 @@ msgstr "Fermez le lanceur et rouvrez-le. {reason}"
 #: crates/game/src/lobby/updates.rs
 msgid "Что нового в {version}"
 msgstr "Nouveautés de la {version}"
+
+#: crates/game/src/logo.rs
+msgid "Файл не читается. {reason}"
+msgstr "Impossible de lire le fichier. {reason}"
+
+#: crates/game/src/logo.rs
+msgid "Файл больше {mb} МБ"
+msgstr "Le fichier dépasse {mb} Mo"
+
+#: crates/game/src/logo.rs
+msgid "Картинка больше {side} точек по стороне"
+msgstr "L’image dépasse {side} pixels de côté"
+
+#: crates/game/src/logo.rs
+msgid "Нужна картинка PNG или JPEG"
+msgstr "Il faut une image PNG ou JPEG"
 
 #. [max 9]
 #. Слой карты: просто клетки
@@ -10340,7 +11068,7 @@ msgstr "aucun produit choisi"
 msgid "{name} — {kind} · скорость {speed}"
 msgstr "{name} — {kind} · vitesse {speed}"
 
-#: crates/game/src/map/panel.rs
+#: crates/game/src/map/panel.rs | crates/game/src/windows/spirit.rs
 msgid "бесплатно"
 msgstr "gratuit"
 
@@ -10442,7 +11170,7 @@ msgstr "Gagné grâce au transport : {earned} · {trips} {trips|trajet|trajets}
 msgid "ЛКМ — клетка   ·   2×ЛКМ — телепорт   ·   WASD — двигать   ·   колесо — масштаб   ·   L — слой   ·   M — к персонажу"
 msgstr "Clic gauche — parcelle   ·   double clic — téléportation   ·   ZQSD / WASD — déplacer   ·   molette — zoom   ·   L — couche   ·   M — au personnage"
 
-#: crates/game/src/map/panel.rs | crates/game/src/windows/event.rs | crates/game/src/windows/mod.rs | crates/game/src/windows/prospect.rs
+#: crates/game/src/map/panel.rs | crates/game/src/windows/event.rs | crates/game/src/windows/mod.rs | crates/game/src/windows/prospect.rs | crates/game/src/windows/rivalry.rs
 msgid "Не вышло: {reason}"
 msgstr "Échec : {reason}"
 
@@ -10849,11 +11577,6 @@ msgstr "Compté : {counted}"
 msgid "Сброс"
 msgstr "Effacer"
 
-#. Мини-игра: закончить набор суммы
-#: crates/game/src/person/minigame.rs
-msgid "Готово"
-msgstr "Terminé"
-
 #: crates/game/src/person/minigame.rs
 msgid "Пекарня"
 msgstr "Boulangerie"
@@ -11159,6 +11882,18 @@ msgstr "{first} — {last} · la molette sur le graphique change l’échelle"
 #: crates/game/src/quotes.rs
 msgid " · откр. {open} · макс. {high} · мин. {low} · закр. {close} ({change}%)"
 msgstr " · ouv. {open} · max. {high} · min. {low} · clôt. {close} ({change} %)"
+
+#: crates/game/src/shell.rs
+msgid "Логотип компании"
+msgstr "Logo de l’entreprise"
+
+#: crates/game/src/shell.rs
+msgid "Картинки PNG и JPEG"
+msgstr "Images PNG et JPEG"
+
+#: crates/game/src/shell.rs
+msgid "Удаление отменено"
+msgstr "Suppression annulée"
 
 #. \n — перенос строки, сохраните
 #: crates/game/src/windows/accounts.rs
@@ -12363,7 +13098,7 @@ msgstr "qualité {quality} · stock {amount}"
 msgid "Подключены: {count} из {max}"
 msgstr "Reliés : {count} sur {max}"
 
-#: crates/game/src/windows/business.rs | crates/game/src/windows/exchange.rs | crates/game/src/windows/managers.rs | crates/game/src/windows/news.rs
+#: crates/game/src/windows/business.rs | crates/game/src/windows/exchange.rs | crates/game/src/windows/managers.rs | crates/game/src/windows/news.rs | crates/game/src/windows/spirit.rs
 msgid "Открыть"
 msgstr "Ouvrir"
 
@@ -12495,6 +13230,10 @@ msgstr "Masse salariale : {salary} par mois"
 #: crates/game/src/windows/business.rs
 msgid "Выше средней — квалификация растёт, ниже 60% средней — люди уходят."
 msgstr "Au-dessus de la moyenne, la qualification progresse ; sous 60 % de la moyenne, les gens partent."
+
+#: crates/game/src/windows/business.rs
+msgid "Зарплата меняет и рабочий дух всего предприятия."
+msgstr "Le salaire influe aussi sur le moral de tout l’établissement."
 
 #: crates/game/src/windows/business.rs
 msgid "Средняя квалификация в городе: {qualification} — навыки растут ×{speed}."
@@ -12713,8 +13452,24 @@ msgid "известность товаров +{brand}"
 msgstr "notoriété des produits +{brand}"
 
 #: crates/game/src/windows/event.rs
+msgid "рабочий дух {change}"
+msgstr "moral {change}"
+
+#: crates/game/src/windows/event.rs
 msgid "ничего не изменится"
 msgstr "rien ne changera"
+
+#: crates/game/src/windows/event.rs
+msgid "{changes}, начнётся забастовка"
+msgstr "{changes}, la grève commencera"
+
+#: crates/game/src/windows/event.rs
+msgid "{changes}, забастовка кончится"
+msgstr "{changes}, la grève prendra fin"
+
+#: crates/game/src/windows/event.rs
+msgid "{changes}, забастовка продолжится"
+msgstr "{changes}, la grève continuera"
 
 #: crates/game/src/windows/event.rs
 msgid "Что делать?"
@@ -12737,8 +13492,24 @@ msgid "Время общее, но на ответ есть не меньше 40
 msgstr "Le temps est commun à tous, mais vous avez au moins 40 secondes pour répondre, quelle que soit la vitesse."
 
 #: crates/game/src/windows/event.rs
+msgid "Потом забастовка кончится сама, как после ответа «Ждать»."
+msgstr "Ensuite, la grève finira d’elle-même, comme si vous aviez répondu « Attendre »."
+
+#: crates/game/src/windows/event.rs
 msgid "Потом ответ выберется случайно. Репутация сейчас: {reputation} из 100."
 msgstr "Ensuite, la réponse sera tirée au sort. Réputation actuelle : {reputation} sur 100."
+
+#: crates/game/src/windows/event.rs
+msgid "Нанять кадровика: он следит за рабочим духом"
+msgstr "Engager un responsable du personnel : il veille au moral"
+
+#: crates/game/src/windows/event.rs
+msgid "Кадровику не хватило денег: их ограничивают пределы, которые вы задали."
+msgstr "Le responsable du personnel a manqué d’argent : il est limité par les plafonds que vous avez fixés."
+
+#: crates/game/src/windows/event.rs | crates/game/src/windows/spirit.rs
+msgid "Кадровик не следит за духом: вы не дали ему на это денег."
+msgstr "Le responsable du personnel ne s’occupe pas du moral : vous ne lui avez rien alloué."
 
 #: crates/game/src/windows/event.rs
 msgid "Нанять управляющего делами: мелкое решит он"
@@ -12752,7 +13523,7 @@ msgstr "C’est un gros événement : le directeur général vous laisse décid
 msgid "Управляющему делами не хватило денег сверх предела, который вы задали."
 msgstr "L’argent au-dessus de la limite que vous avez fixée n’a pas suffi au directeur général."
 
-#: crates/game/src/windows/event.rs
+#: crates/game/src/windows/event.rs | crates/game/src/windows/rivalry.rs
 msgid "Решить позже"
 msgstr "Décider plus tard"
 
@@ -12768,6 +13539,10 @@ msgstr "Délai écoulé, réponse tirée au sort"
 msgid "Решил управляющий делами"
 msgstr "Décision du directeur général"
 
+#: crates/game/src/windows/event.rs | crates/game/src/windows/news.rs
+msgid "Решил кадровик"
+msgstr "Décision du responsable du personnel"
+
 #: crates/game/src/windows/event.rs
 msgid "репутация, теперь {reputation}"
 msgstr "réputation, désormais {reputation}"
@@ -12779,6 +13554,10 @@ msgstr "argent"
 #: crates/game/src/windows/event.rs
 msgid "известность"
 msgstr "notoriété"
+
+#: crates/game/src/windows/event.rs
+msgid "рабочий дух"
+msgstr "moral"
 
 #: crates/game/src/windows/exchange.rs
 msgid "Введите число больше нуля"
@@ -12971,7 +13750,7 @@ msgstr "Part, % :"
 msgid "Предложить {sum} за {share}%"
 msgstr "Proposer {sum} pour {share} %"
 
-#: crates/game/src/windows/exchange.rs
+#: crates/game/src/windows/exchange.rs | crates/game/src/windows/rivalry.rs
 msgid "Акции"
 msgstr "Actions"
 
@@ -13144,6 +13923,11 @@ msgstr "Personne à part vous."
 msgid "{name} — {count} акций ({share})"
 msgstr "{name} — {count} {count|action|actions} ({share})"
 
+#. Подсказка в окне биржи. {share} — «25%»
+#: crates/game/src/windows/exchange.rs
+msgid "Собравший {share} ваших акций может объявить скупку компании. Выкупайте свои акции с рынка, чтобы этого не случилось."
+msgstr "Quiconque réunit {share} de vos actions peut lancer une OPA. Rachetez vos actions sur le marché pour l’éviter."
+
 #: crates/game/src/windows/exchange.rs
 msgid "Дивиденды: {share}% месячной прибыли"
 msgstr "Dividendes : {share} % du bénéfice mensuel"
@@ -13297,6 +14081,14 @@ msgstr "{unit} : salaire {was} → {now}, {reason}"
 msgid "Перевозчик — {haulier}. Доставка единицы {was} → {now}, в пути {days} → {new_time}"
 msgstr "Transporteur : {haulier}. Livraison d’une unité {was} → {now}, durée {days} → {new_time}"
 
+#: crates/game/src/windows/managers.rs
+msgid "{deed} за {cost}: рабочий дух был {spirit}, мешает {reason}"
+msgstr "{deed} pour {cost} : le moral était à {spirit}, en cause : {reason}"
+
+#: crates/game/src/windows/managers.rs
+msgid "{deed} за {cost}: рабочий дух был {spirit}"
+msgstr "{deed} pour {cost} : le moral était à {spirit}"
+
 #. Предел менеджера: качество любое
 #: crates/game/src/windows/managers.rs
 msgid "Любое"
@@ -13418,6 +14210,11 @@ msgstr "Événement"
 #: crates/game/src/windows/mod.rs
 msgid "Ивенты"
 msgstr "Événements"
+
+#. Кнопка слева: вашу компанию скупают. Коротко
+#: crates/game/src/windows/mod.rs
+msgid "Скупка"
+msgstr "OPA"
 
 #. Кнопка меню слева: каждая строка до 13 знаков, буква клавиши остаётся последней строкой
 #. \n — перенос строки, сохраните
@@ -13776,6 +14573,11 @@ msgstr "Établissements"
 msgid "Товары"
 msgstr "Produits"
 
+#. Вкладка сводок
+#: crates/game/src/windows/reports.rs
+msgid "Соперники"
+msgstr "Rivaux"
+
 #: crates/game/src/windows/reports.rs
 msgid "По дням данных ещё нет: сводка пополняется в конце каждого игрового дня."
 msgstr "Pas encore de données par jour : le rapport se complète à la fin de chaque journée de jeu."
@@ -14037,6 +14839,381 @@ msgstr "Ce qui est extrait, u. par jour"
 msgid "Что производят, ед. в день"
 msgstr "Ce qui est fabriqué, u. par jour"
 
+#. Лента над заголовком окна
+#: crates/game/src/windows/rivalry.rs
+msgid "ВНИМАНИЕ"
+msgstr "ATTENTION"
+
+#. Заголовок
+#: crates/game/src/windows/rivalry.rs
+msgid "Вашу компанию скупают"
+msgstr "Votre entreprise est visée par une OPA"
+
+#. Подзаголовок
+#: crates/game/src/windows/rivalry.rs
+msgid "Покупатель — «{company}»"
+msgstr "Acheteur : « {company} »"
+
+#: crates/game/src/windows/rivalry.rs
+msgid "У покупателя {share} ваших акций. За остальные он уже внёс деньги: {price} за акцию."
+msgstr "L’acheteur détient {share} de vos actions. L’argent pour le reste est déjà déposé : {price} par action."
+
+#. {time} — «12 дней»
+#: crates/game/src/windows/rivalry.rs
+msgid "Если не отбиться, через {time} компания со всеми зданиями и деньгами перейдёт ему."
+msgstr "Si vous ne la repoussez pas, dans {time} l’entreprise, ses bâtiments et son argent seront à lui."
+
+#. Подпись под суммой
+#: crates/game/src/windows/rivalry.rs
+msgid "выкуп пакета"
+msgstr "rachat des actions"
+
+#. Подпись под суммой
+#: crates/game/src/windows/rivalry.rs
+msgid "у вас на счёте"
+msgstr "sur votre compte"
+
+#. Подпись под сроком
+#: crates/game/src/windows/rivalry.rs
+msgid "осталось"
+msgstr "restants"
+
+#. Кнопка
+#: crates/game/src/windows/rivalry.rs
+msgid "Отбиться за {sum}"
+msgstr "Repousser pour {sum}"
+
+#: crates/game/src/windows/rivalry.rs
+msgid "Деньги можно собрать: закрыть вклады, продать бумаги или здания, взять кредит."
+msgstr "Vous pouvez réunir l’argent : clôturer des dépôts, vendre des titres ou des bâtiments, emprunter."
+
+#. Кнопка
+#: crates/game/src/windows/rivalry.rs
+msgid "Открыть банк и биржу"
+msgstr "Ouvrir la banque et la bourse"
+
+#: crates/game/src/windows/rivalry.rs
+msgid "Отбившись, вы вернёте свои акции, и год вашу компанию никто не тронет."
+msgstr "En la repoussant, vous récupérez vos actions et personne ne pourra lancer d’OPA pendant un an."
+
+#. Подпись под числом
+#: crates/game/src/windows/rivalry.rs
+msgid "лет в деле"
+msgstr "ans d’activité"
+
+#. Подпись под числом
+#: crates/game/src/windows/rivalry.rs
+msgid "построено зданий"
+msgstr "bâtiments construits"
+
+#. Лента над заголовком
+#: crates/game/src/windows/rivalry.rs
+msgid "ПОБЕДА"
+msgstr "VICTOIRE"
+
+#. Заголовок экрана победы
+#: crates/game/src/windows/rivalry.rs
+msgid "Соперников не осталось"
+msgstr "Plus aucun rival"
+
+#. Подзаголовок экрана победы, обыгрывает название игры
+#: crates/game/src/windows/rivalry.rs
+msgid "Денежная империя построена"
+msgstr "Votre empire financier est bâti"
+
+#. Подпись под суммой
+#: crates/game/src/windows/rivalry.rs
+msgid "капитал"
+msgstr "capital"
+
+#. Подпись под числом соперников
+#: crates/game/src/windows/rivalry.rs
+msgid "поглощено вами"
+msgstr "absorbés par vous"
+
+#. Подзаголовок над списком названий
+#: crates/game/src/windows/rivalry.rs
+msgid "Вы поглотили"
+msgstr "Vous avez absorbé"
+
+#: crates/game/src/windows/rivalry.rs
+msgid "Ещё {n} {n|соперник|соперника|соперников} разорились или достались другим."
+msgstr "{n} {n|autre rival a|autres rivaux ont} fait faillite ou {n|a|ont} été {n|absorbé|absorbés} par d’autres."
+
+#: crates/game/src/windows/rivalry.rs
+msgid "Можно играть дальше: со временем крупные корпорации построят свои предприятия и станут новыми соперниками."
+msgstr "Vous pouvez continuer : avec le temps, de grands groupes construiront leurs établissements et deviendront de nouveaux rivaux."
+
+#. Кнопка
+#: crates/game/src/windows/rivalry.rs
+msgid "Продолжить игру"
+msgstr "Continuer la partie"
+
+#. Лента над заголовком
+#: crates/game/src/windows/rivalry.rs
+msgid "РАЗОРЕНИЕ"
+msgstr "FAILLITE"
+
+#. Заголовок
+#: crates/game/src/windows/rivalry.rs
+msgid "Ваша компания закрыта"
+msgstr "Votre entreprise est fermée"
+
+#. Подзаголовок
+#: crates/game/src/windows/rivalry.rs
+msgid "Имущество продано за долги"
+msgstr "Ses biens ont été vendus pour payer les dettes"
+
+#. Подпись под суммой
+#: crates/game/src/windows/rivalry.rs
+msgid "долг банкам"
+msgstr "dû aux banques"
+
+#: crates/game/src/windows/rivalry.rs
+msgid "Начать заново можно в этой же партии: с {sum} и низким кредитным рейтингом. Соперники остаются на своих местах."
+msgstr "Vous pouvez recommencer dans cette même partie avec {sum} et une note de crédit basse. Vos rivaux restent en place."
+
+#. Кнопка
+#: crates/game/src/windows/rivalry.rs
+msgid "Начать заново"
+msgstr "Recommencer"
+
+#. Лента над заголовком
+#: crates/game/src/windows/rivalry.rs
+msgid "КОМПАНИЯ ПОГЛОЩЕНА"
+msgstr "ENTREPRISE ABSORBÉE"
+
+#. Заголовок: вашу компанию поглотил соперник
+#: crates/game/src/windows/rivalry.rs
+msgid "Её забрала «{company}»"
+msgstr "« {company} » en a pris le contrôle"
+
+#. Подзаголовок
+#: crates/game/src/windows/rivalry.rs
+msgid "Здания, деньги и долги перешли новому владельцу"
+msgstr "Bâtiments, argent et dettes sont passés au nouveau propriétaire"
+
+#. Подпись под суммой
+#: crates/game/src/windows/rivalry.rs
+msgid "вам за акции"
+msgstr "pour vos actions"
+
+#: crates/game/src/windows/rivalry.rs
+msgid "Начать заново можно в этой же партии на вырученные деньги."
+msgstr "Vous pouvez recommencer dans cette même partie avec l’argent reçu."
+
+#. Кнопка
+#: crates/game/src/windows/rivalry.rs
+msgid "В главное меню"
+msgstr "Menu principal"
+
+#. Заголовок раздела на бирже
+#: crates/game/src/windows/rivalry.rs
+msgid "Поглотить компанию"
+msgstr "Absorber l’entreprise"
+
+#. О чужой компании
+#: crates/game/src/windows/rivalry.rs
+msgid "Вы скупаете её по {price} за акцию. Решится {day}."
+msgstr "Votre OPA est à {price} par action. Issue le {day}."
+
+#. О чужой компании
+#: crates/game/src/windows/rivalry.rs
+msgid "Её уже скупает «{company}», решится {day}."
+msgstr "« {company} » a déjà lancé une OPA, issue le {day}."
+
+#. {share} — «25%»
+#: crates/game/src/windows/rivalry.rs
+msgid "Нужен пакет от {share} и деньги за все остальные акции. Через {days} дней здания, деньги и долги компании станут вашими, если владелец не выкупит ваш пакет по той же цене."
+msgstr "Il faut au moins {share} des actions et l’argent pour toutes les autres. Dans {days} jours, les bâtiments, l’argent et les dettes seront à vous, sauf si le propriétaire rachète vos actions au même prix."
+
+#: crates/game/src/windows/rivalry.rs
+msgid "У вас {share} · цена от {price} · за остальные акции {sum}"
+msgstr "Vous avez {share} · prix dès {price} · actions restantes {sum}"
+
+#. Кнопка
+#: crates/game/src/windows/rivalry.rs
+msgid "Скупить за {sum}"
+msgstr "Lancer l’OPA : {sum}"
+
+#. Кнопка: скупка с надбавкой к цене
+#: crates/game/src/windows/rivalry.rs
+msgid "Дороже на {extra}% · {sum}"
+msgstr "{extra} % plus cher · {sum}"
+
+#: crates/game/src/windows/rivalry.rs
+msgid "Чем выше цена, тем дороже владельцу отбиться. Отозвать скупку нельзя."
+msgstr "Plus le prix est élevé, plus il coûte cher au propriétaire de se défendre. Une OPA ne peut pas être retirée."
+
+#. Заголовок
+#: crates/game/src/windows/rivalry.rs
+msgid "Соперников осталось: {n}"
+msgstr "Rivaux restants : {n}"
+
+#: crates/game/src/windows/rivalry.rs
+msgid "Сейчас соперников нет."
+msgstr "Aucun rival pour l’instant."
+
+#. Строка списка соперников
+#: crates/game/src/windows/rivalry.rs
+msgid "{company} · {stage}\nкапитал {worth} · зданий {buildings}"
+msgstr "{company} · {stage}\ncapital {worth} · bâtiments : {buildings}"
+
+#. Продолжение предыдущей строки. {share} — «12%»
+#: crates/game/src/windows/rivalry.rs
+msgid " · у вас {share} акций"
+msgstr " · vous avez {share} des actions"
+
+#. Заголовок
+#: crates/game/src/windows/rivalry.rs
+msgid "Как победить"
+msgstr "Comment gagner"
+
+#: crates/game/src/windows/rivalry.rs
+msgid "Победа — когда соперников не осталось и хотя бы одного поглотили вы. Кто разорился или достался другому, победе не мешает."
+msgstr "Vous gagnez quand il ne reste aucun rival et que vous en avez absorbé au moins un. Ceux qui ont fait faillite ou ont été absorbés par d’autres ne comptent plus."
+
+#: crates/game/src/windows/rivalry.rs
+msgid "Поглотить можно компанию, которая стала АО. Купите от {share} её акций на бирже или предложите владельцу вложение, затем объявите скупку."
+msgstr "On peut absorber une entreprise devenue société cotée. Achetez au moins {share} de ses actions en bourse ou proposez un investissement à son propriétaire, puis lancez une OPA."
+
+#: crates/game/src/windows/rivalry.rs
+msgid "Вас тоже могут скупить. Пока ни у кого нет {share} ваших акций, это невозможно."
+msgstr "Vous aussi pouvez être absorbé. C’est impossible tant que personne ne détient {share} de vos actions."
+
+#: crates/game/src/windows/rivalry.rs
+msgid "В партии с друзьями побеждает каждый, кто сам поглотил хотя бы одного соперника."
+msgstr "Dans une partie entre amis, chaque joueur qui a absorbé au moins un rival gagne."
+
+#. Заголовок списка поглощённых и разорившихся
+#: crates/game/src/windows/rivalry.rs
+msgid "Кого уже нет"
+msgstr "Ceux qui ont disparu"
+
+#. {day} — дата
+#: crates/game/src/windows/rivalry.rs
+msgid "{day}: «{company}» — поглощена вами"
+msgstr "{day} : « {company} » — absorbée par vous"
+
+#. {day} — дата
+#: crates/game/src/windows/rivalry.rs
+msgid "{day}: «{company}» — поглощена «{by}»"
+msgstr "{day} : « {company} » — absorbée par « {by} »"
+
+#. {day} — дата
+#: crates/game/src/windows/rivalry.rs
+msgid "{day}: «{company}» — разорилась"
+msgstr "{day} : « {company} » — en faillite"
+
+#. Заголовок крупной карточки
+#: crates/game/src/windows/rivalry.rs
+msgid "Соперник разорён"
+msgstr "Un rival en faillite"
+
+#. Заголовок крупной карточки: поглотил игрок
+#: crates/game/src/windows/rivalry.rs
+msgid "Соперник поглощён"
+msgstr "Rival absorbé"
+
+#. Заголовок крупной карточки: один соперник поглотил другого
+#: crates/game/src/windows/rivalry.rs
+msgid "Поглощение"
+msgstr "Absorption"
+
+#. Заголовок крупной карточки
+#: crates/game/src/windows/rivalry.rs
+msgid "Скупка отбита"
+msgstr "OPA repoussée"
+
+#. Заголовок крупной карточки: корпорация с биржи скоро станет соперником
+#: crates/game/src/windows/rivalry.rs
+msgid "Корпорация готовится к игре"
+msgstr "Un groupe entre en jeu"
+
+#. Заголовок крупной карточки
+#: crates/game/src/windows/rivalry.rs
+msgid "Новый соперник"
+msgstr "Nouveau rival"
+
+#. Заголовок крупной карточки
+#: crates/game/src/windows/rivalry.rs
+msgid "Вам грозит разорение"
+msgstr "La faillite vous menace"
+
+#: crates/game/src/windows/spirit.rs
+msgid "{spirit} из 100, {grade}"
+msgstr "{spirit} sur 100, {grade}"
+
+#: crates/game/src/windows/spirit.rs
+msgid "забастовка, ещё {time}"
+msgstr "grève, encore {time}"
+
+#: crates/game/src/windows/spirit.rs
+msgid "Рабочий дух"
+msgstr "Moral"
+
+#. Рабочий дух коротко, в клетке списка предприятий
+#: crates/game/src/windows/spirit.rs
+msgid "дух {spirit}"
+msgstr "moral {spirit}"
+
+#. Состояние предприятия в списке: бастует
+#: crates/game/src/windows/spirit.rs
+msgid "забастовка"
+msgstr "en grève"
+
+#: crates/game/src/windows/spirit.rs
+msgid "В среднем {spirit} из 100"
+msgstr "En moyenne {spirit} sur 100"
+
+#: crates/game/src/windows/spirit.rs
+msgid "Низкого духа нет ни на одном предприятии."
+msgstr "Aucun établissement n’a le moral bas."
+
+#: crates/game/src/windows/spirit.rs
+msgid "Низкий дух, предприятий: {count}"
+msgstr "Établissements au moral bas : {count}"
+
+#: crates/game/src/windows/spirit.rs
+msgid "{spirit} из 100"
+msgstr "{spirit} sur 100"
+
+#: crates/game/src/windows/spirit.rs
+msgid "скорость работы"
+msgstr "vitesse de travail"
+
+#: crates/game/src/windows/spirit.rs
+msgid "Забастовка: предприятие стоит, зарплату не платят. Кончится сама через {time}."
+msgstr "Grève : l’établissement est à l’arrêt, les salaires ne sont pas versés. Elle finira d’elle-même dans {time}."
+
+#: crates/game/src/windows/spirit.rs
+msgid "Ответить: {event}"
+msgstr "Répondre : {event}"
+
+#: crates/game/src/windows/spirit.rs
+msgid "Завтра выходной: предприятие не работает."
+msgstr "Demain, jour de repos : l’établissement ne travaille pas."
+
+#: crates/game/src/windows/spirit.rs
+msgid "Завтра смена идёт на рекорд!"
+msgstr "Demain, l’équipe vise un record !"
+
+#: crates/game/src/windows/spirit.rs
+msgid "Основа {base}, вместе с причинами цель — {target}. К ней дух понемногу идёт каждый день."
+msgstr "Base {base} ; avec toutes les raisons, la cible est {target}. Le moral s’en rapproche un peu chaque jour."
+
+#: crates/game/src/windows/spirit.rs
+msgid "{deed} — {price}\nдух сразу +{now}, его цель +{points}, тает за {time}. {note}"
+msgstr "{deed} — {price}\nmoral : +{now} tout de suite, sa cible +{points}, effet estompé en {time}. {note}"
+
+#: crates/game/src/windows/spirit.rs
+msgid "Кадровик из окна «Менеджеры» может следить за духом сам."
+msgstr "Un responsable du personnel, dans la fenêtre « Responsables », peut veiller au moral à votre place."
+
+#: crates/game/src/windows/spirit.rs
+msgid "За духом следит кадровик: в этом месяце потратил {spent} из {limit}."
+msgstr "Le responsable du personnel veille au moral : {spent} sur {limit} dépensés ce mois-ci."
+
 #: crates/loader/src/main.rs
 msgid "Сначала переложите загрузчик из архива, например, на рабочий стол."
 msgstr "Sortez d’abord l’installateur de l’archive, par exemple sur le bureau."
@@ -14199,24 +15376,32 @@ msgid "Денежная империя · {title}"
 msgstr "Empire financier · {title}"
 
 #: docs/Что нового.txt
-msgid "Игра на пяти языках: русский, английский, французский, португальский (Бразилия) и испанский."
-msgstr "Le jeu en cinq langues : russe, anglais, français, portugais (Brésil) et espagnol."
+msgid "Можно победить: поглощайте соперников, пока их не останется. После победы игра продолжается."
+msgstr "La victoire est possible : absorbez vos rivaux jusqu’au dernier. La partie continue ensuite."
 
 #: docs/Что нового.txt
-msgid "Язык меняется в главном меню, в лаунчере и в настройках, сразу и без перезапуска."
-msgstr "La langue se change dans le menu, le lanceur ou les paramètres, sans redémarrer."
+msgid "Соперники выходят на биржу, скупают друг друга, разоряются и могут поглотить вашу компанию."
+msgstr "Les rivaux entrent en bourse, s’absorbent, font faillite et peuvent absorber votre entreprise."
 
 #: docs/Что нового.txt
-msgid "При первом запуске игра сама берёт язык Windows."
-msgstr "Au premier lancement, le jeu prend la langue de Windows."
+msgid "Рабочий дух: довольные сотрудники работают быстрее, недовольные уходят и бастуют."
+msgstr "Moral : les employés satisfaits travaillent plus vite, les mécontents partent et font grève."
 
 #: docs/Что нового.txt
-msgid "По сети можно играть на разных языках: каждый видит игру на своём."
-msgstr "En réseau, chacun joue et voit le jeu dans sa propre langue."
+msgid "Название и логотип компании: выберите значок или загрузите свою картинку."
+msgstr "Nom et logo de l’entreprise : choisissez une icône ou importez votre image."
 
 #: docs/Что нового.txt
-msgid "Числа, даты и деньги пишутся по правилам выбранного языка."
-msgstr "Nombres, dates et montants suivent les règles de la langue choisie."
+msgid "Ненужную партию можно удалить: она попадёт в корзину Windows."
+msgstr "Une partie inutile peut être supprimée : elle ira dans la Corbeille de Windows."
+
+#: docs/Что нового.txt
+msgid "Исправлена ошибка, из-за которой игра иногда закрывалась при выходе в меню."
+msgstr "Correction : le jeu se fermait parfois au retour au menu."
+
+#: docs/Что нового.txt
+msgid "По сети у всех должна быть версия 0.5.0: с прежней она не соединится."
+msgstr "En réseau, tout le monde doit avoir la version 0.5.0 : elle ne se connecte pas aux anciennes."
 
 #. Вид здания на выбор при стройке: название
 #: assets/models/catalog.json

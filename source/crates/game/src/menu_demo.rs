@@ -1,7 +1,8 @@
-//! `--demo-menu`: проверка меню без человека. Главное меню → «Новая игра» →
+//! `--demo-menu`: проверка меню без человека. Главное меню → «Новая игра» → «Ваша компания»:
+//! название, значок, цвет и картинка из `--logo-file`, если она задана →
 //! «Свои настройки» (6 сильных ботов, капитал $2 500 000) → партия на ×8, пока боты строятся
-//! первый месяц → улица → «В меню» (сохранение и возврат) → меню с «Продолжить» →
-//! «Загрузить игру», обе страницы, если партий много → «Настройки», музыка громче → «Как играть». Снимки — в `--shots папка`.
+//! первый месяц → окошко компании → улица → «В меню» (сохранение и возврат) → меню с «Продолжить» →
+//! «Загрузить игру», обе страницы, если партий много; с ключом `--erase` первая из них удаляется → «Настройки», музыка громче → «Как играть». Снимки — в `--shots папка`.
 //! Партии пишутся во временную папку, если не задан `--saves`.
 use crate::{
     city::{
@@ -11,7 +12,14 @@ use crate::{
     },
     map::demo::shot,
 };
-use bevy::prelude::*;
+use bevy::{
+    input::{
+        ButtonState,
+        keyboard::{Key, KeyboardInput},
+    },
+    prelude::*,
+    window::PrimaryWindow,
+};
 use di_game::lobby::Lobby;
 
 pub struct MenuDemoPlugin;
@@ -30,17 +38,27 @@ enum Step {
     #[default]
     Menu,
     PressNew,
+    Company,
+    Named,
+    Picture,
+    Ready,
     Setup,
     Custom,
     Changed,
     Slot,
     Game,
+    Card,
+    Carded,
     Street,
     Back,
     Load,
     Loaded,
     More,
     LastShot,
+    Erase,
+    Ask,
+    Asked,
+    Erased,
     Settings,
     Louder,
     Help,
@@ -80,8 +98,14 @@ fn step(
     session: Option<Res<Session>>,
     mut state: ResMut<SaveState>,
     mut exit: MessageWriter<AppExit>,
-    shown: Res<PlayerBuildings>,
+    (shown, mut card): (Res<PlayerBuildings>, ResMut<crate::company::Card>),
+    (mut typed, window): (
+        MessageWriter<KeyboardInput>,
+        Single<Entity, With<PrimaryWindow>>,
+    ),
 ) {
+    use KeyCode::{ArrowDown, ArrowRight, ArrowUp, Enter, Escape};
+    let has = |key: &str| std::env::args().any(|a| a == key);
     let now = time.elapsed_secs();
     if let Some(key) = demo.release.take() {
         keys.release(key);
@@ -121,6 +145,41 @@ fn step(
             if lobby.is_some_and(|l| l.has_games()) {
                 demo.queue.insert(0, KeyCode::ArrowDown);
             }
+            next(&mut demo, Step::Company);
+        }
+        Step::Company if waited > SETTLE => {
+            shot(&mut commands, "1a-company", false);
+            for c in "Две сосны & Ко".chars() {
+                typed.write(KeyboardInput {
+                    key_code: KeyCode::F24,
+                    logical_key: Key::Character(c.to_string().into()),
+                    state: ButtonState::Pressed,
+                    text: Some(c.to_string().into()),
+                    repeat: false,
+                    window: *window,
+                });
+            }
+            // «Загрузить свой», значки, цвета
+            demo.queue = vec![ArrowDown, ArrowDown, ArrowRight, ArrowRight, Enter];
+            demo.queue.extend([ArrowDown, ArrowRight, Enter]);
+            next(&mut demo, Step::Named);
+        }
+        Step::Named if waited > SETTLE => {
+            shot(&mut commands, "1b-company-named", false);
+            next(&mut demo, Step::Picture);
+        }
+        Step::Picture if waited > 0.5 => {
+            if has("--logo-file") {
+                demo.queue = vec![ArrowUp, ArrowUp, Enter];
+            }
+            next(&mut demo, Step::Ready);
+        }
+        Step::Ready if waited > SETTLE => {
+            demo.queue = vec![ArrowDown, Enter];
+            if has("--logo-file") {
+                shot(&mut commands, "1c-company-picture", false);
+                demo.queue.splice(0..0, [ArrowDown, ArrowDown]);
+            }
             next(&mut demo, Step::Setup);
         }
         Step::Setup if waited > SETTLE => {
@@ -130,7 +189,6 @@ fn step(
         }
         Step::Custom if waited > SETTLE => {
             shot(&mut commands, "3-custom", false);
-            use KeyCode::{ArrowDown, ArrowRight};
             // сильных 4 → 6, капитал $500 000 → $2 500 000
             demo.queue = vec![ArrowRight, ArrowRight, ArrowDown, ArrowRight, ArrowRight];
             next(&mut demo, Step::Changed);
@@ -187,8 +245,16 @@ fn step(
                 bots.join("; ")
             );
             shot(&mut commands, "5-game", false);
-            // партия открылась картой: M — на улицу, к зданиям
-            demo.queue = vec![KeyCode::KeyM];
+            next(&mut demo, Step::Card);
+        }
+        Step::Card if waited > 0.5 => {
+            card.open = true;
+            next(&mut demo, Step::Carded);
+        }
+        Step::Carded if waited > SETTLE => {
+            shot(&mut commands, "5a-company", false);
+            // Esc закрывает окошко; партия открылась картой: M — на улицу, к зданиям
+            demo.queue = vec![Escape, KeyCode::KeyM];
             next(&mut demo, Step::Street);
         }
         Step::Street if waited > 2.0 * SETTLE => {
@@ -222,12 +288,32 @@ fn step(
         }
         Step::LastShot if waited > SETTLE => {
             shot(&mut commands, "9-load-more", false);
+            let erase = has("--erase");
+            next(&mut demo, if erase { Step::Erase } else { Step::Settings });
+        }
+        Step::Erase if waited > 0.5 => {
+            // «Загрузить игру» заново: первая партия, за ней её «Удалить»
+            demo.queue = vec![Escape, ArrowDown, ArrowDown, Enter, ArrowDown, Enter];
+            next(&mut demo, Step::Ask);
+        }
+        Step::Ask if waited > SETTLE => {
+            shot(&mut commands, "9a-erase", false);
+            next(&mut demo, Step::Asked);
+        }
+        Step::Asked if waited > 0.5 => {
+            demo.queue = vec![ArrowDown, Enter];
+            next(&mut demo, Step::Erased);
+        }
+        Step::Erased if waited > 2.0 * SETTLE => {
+            shot(&mut commands, "9b-erased", false);
             next(&mut demo, Step::Settings);
         }
         Step::Settings if waited > 0.5 => {
-            use KeyCode::{ArrowDown, ArrowRight, ArrowUp, Enter, Escape};
-            // «Настройки» — пятая; снизу вверх: «Отмена», «Применить», «Чувствительность», «Звуки», «Музыка»
+            // «Настройки» — пятая, без «Продолжить» — четвёртая; снизу вверх: «Отмена», «Применить», «Чувствительность», «Звуки», «Музыка»
             demo.queue = vec![Escape, ArrowDown, ArrowDown, ArrowDown, ArrowDown, Enter];
+            if lobby.is_some_and(|l| !l.has_games()) {
+                demo.queue.remove(1);
+            }
             demo.queue
                 .extend([ArrowUp, ArrowUp, ArrowUp, ArrowUp, ArrowUp, ArrowRight]);
             next(&mut demo, Step::Louder);
@@ -237,8 +323,9 @@ fn step(
             next(&mut demo, Step::Help);
         }
         Step::Help if waited > 0.5 => {
-            demo.queue = vec![KeyCode::ArrowDown; 6];
-            demo.queue.insert(0, KeyCode::Escape);
+            let games = lobby.is_some_and(|l| l.has_games());
+            demo.queue = vec![ArrowDown; if games { 6 } else { 5 }];
+            demo.queue.insert(0, Escape);
             demo.queue.push(KeyCode::Enter);
             next(&mut demo, Step::Helped);
         }

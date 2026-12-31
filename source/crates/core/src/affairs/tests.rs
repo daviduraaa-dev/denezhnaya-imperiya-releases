@@ -204,6 +204,9 @@ fn open(game: &mut Game, event: EventId) -> u32 {
         day: game.world.cities.day,
         turnover: 1_000_000.0,
     });
+    if event.sector == Sector::Staff {
+        game.world.companies[0].buildings[0].spirit.event = Some(id);
+    }
     id
 }
 
@@ -217,6 +220,8 @@ fn every_choice_applies_and_both_outcomes_happen() {
         for (i, choice) in event.def().choices.iter().enumerate() {
             let mut seen = [false; 2];
             for _ in 0..200 {
+                // после отказа открылась забастовка
+                g.world.companies[0].affairs.open.clear();
                 g.world.companies[0].affairs.reputation = 60.0;
                 g.world.companies[0].brand = [0.0; crate::Product::COUNT];
                 let id = open(&mut g, event);
@@ -226,7 +231,8 @@ fn every_choice_applies_and_both_outcomes_happen() {
                 let last = *c.affairs.log.last().unwrap();
                 let outcome = choice.outcome(last.lucky);
                 assert_eq!(reply.unwrap(), outcome.text.ru());
-                assert!(c.affairs.open.is_empty() && last.by == By::Player && last.id == id);
+                assert!(c.affairs.open.iter().all(|o| o.id != id));
+                assert!(last.by == By::Player && last.id == id);
                 assert_eq!(c.affairs.reputation, 60.0 + outcome.reputation);
                 let money = (outcome.money - choice.cost) * 10_000.0;
                 assert!((c.cash - before - money).abs() < 0.01);
@@ -528,10 +534,16 @@ fn managers_are_saved_and_old_saves_stay_readable() {
         postcard::to_allocvec(&(By::Player, By::Chance)).unwrap(),
         old
     );
-    // так писала версия 6: в конце — список «наняты ли»
+    // так писала версия 6: в конце — список «наняты ли», соперничества нет
     let path = store.path(Slot::FIRST);
     let mut data = std::fs::read(&path).unwrap().split_off(12);
-    let now = postcard::to_allocvec(&vec![&g.company().managers]).unwrap();
+    let company = g.company();
+    let now = (
+        vec![&company.managers],
+        &g.world.rivalry,
+        vec![company.spirits()],
+    );
+    let now = postcard::to_allocvec(&now).unwrap();
     data.truncate(data.len() - now.len());
     data.extend(postcard::to_allocvec(&vec![true]).unwrap());
     let mut old = b"DIWS".to_vec();

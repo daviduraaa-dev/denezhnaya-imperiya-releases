@@ -374,6 +374,43 @@ fn threads_and_saves_do_not_change_managers() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Партия версии 8 открывается: духа в ней нет, а нанятый кадровик денег на него не тратит.
+#[test]
+fn version_eight_opens_with_calm_people() {
+    let mut g = game(&["bakery"], 5);
+    hire(&mut g, Role::Staff);
+    let dir = std::env::temp_dir().join(format!("di-v8-{}", std::process::id()));
+    let store = Store::new(&dir);
+    store.save(Slot::FIRST, &g, &MAP).unwrap();
+    let path = store.path(Slot::FIRST);
+    let mut data = std::fs::read(&path).unwrap().split_off(12);
+    let company = g.company();
+    let m = &company.managers;
+    let now = (vec![m], &g.world.rivalry, vec![company.spirits()]);
+    data.truncate(data.len() - postcard::to_allocvec(&now).unwrap().len());
+    let limits: [f64; 7] = m.limits[..7].try_into().unwrap();
+    let old = vec![(&m.hired, limits, &m.log)];
+    data.extend(postcard::to_allocvec(&old).unwrap());
+    let mut file = b"DIWS".to_vec();
+    file.extend(8u32.to_le_bytes());
+    file.extend(crc32fast::hash(&data).to_le_bytes());
+    file.extend(data);
+    std::fs::write(&path, file).unwrap();
+
+    let mut loaded = store.load(Slot::FIRST, &MAP).unwrap().unwrap().game;
+    std::fs::remove_dir_all(dir).unwrap();
+    let company = &mut loaded.world.companies[0];
+    assert_eq!(company.buildings[0].spirit.value, crate::spirit::START);
+    assert_eq!(company.managers.limit(Limit::Spirit), 0.0);
+    assert_eq!(
+        company.managers.limits[..7],
+        g.company().managers.limits[..7]
+    );
+    company.buildings[0].spirit.value = 5.0;
+    run(&mut loaded, 30, 4);
+    assert_eq!(loaded.company().managers.spirit, 0.0);
+}
+
 /// В сетевой партии каждый нанимает и настраивает только своих; у вышедшего игрока они стоят.
 #[test]
 fn every_player_has_their_own_managers() {

@@ -139,7 +139,7 @@ impl World {
         self.trade(id, stock, Side::Buy, count, price, Mode::Margin)
     }
 
-    pub(super) fn liquidate(&mut self, id: CompanyId, stock: Stock, count: u32) -> Reply {
+    pub(crate) fn liquidate(&mut self, id: CompanyId, stock: Stock, count: u32) -> Reply {
         let price = self.exchange.listings[&stock].price * FIRE;
         self.trade(
             id,
@@ -194,6 +194,10 @@ impl World {
                 max_orders = MAX_ORDERS
             ));
         }
+        // иначе владелец на деньги компании, которая уходит, скупил бы акции и сам получил за них выплату
+        if own && side == Side::Buy && self.rivalry.against(id).is_some() {
+            return Err(phrase!("Пока компанию скупают, свои акции не выкупить"));
+        }
         match side {
             Side::Buy if mode == Mode::Margin => {
                 if own {
@@ -213,6 +217,9 @@ impl World {
                 return Err(phrase!(
                     "Контроль остаётся у владельца: продать можно до 49%"
                 ));
+            }
+            Side::Sell if self.locked(id, stock) => {
+                return Err(phrase!("Пока идёт скупка, этот пакет не продать"));
             }
             Side::Sell if p.available(stock) < count => {
                 return Err(phrase!("Недостаточно свободных акций"));

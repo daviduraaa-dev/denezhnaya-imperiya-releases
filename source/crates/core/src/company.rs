@@ -12,6 +12,7 @@ use crate::journal::Journal;
 use crate::managers::Managers;
 use crate::products::Product;
 use crate::research::{Line, Studied};
+use crate::spirit::Spirit;
 use crate::templates::{Template, TemplateGoods};
 use crate::transport::Carrier;
 use crate::units::UnitKind;
@@ -267,6 +268,9 @@ pub struct OwnedBuilding {
     pub estate: EstateReport,
     /// Хранилище и книги банка; у остальных зданий — `None`.
     pub vault: Option<Box<Vault>>,
+    /// Рабочий дух; в партию пишется отдельно, см. [`crate::save`].
+    #[serde(skip)]
+    pub spirit: Spirit,
 }
 
 /// Итог последнего дня недвижимости.
@@ -299,6 +303,7 @@ impl OwnedBuilding {
             stored: false,
             estate: EstateReport::default(),
             vault: kind.def().bank.then(Box::default),
+            spirit: Spirit::default(),
         }
     }
 

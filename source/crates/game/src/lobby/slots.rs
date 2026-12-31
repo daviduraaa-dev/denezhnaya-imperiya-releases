@@ -1,6 +1,7 @@
 use super::*;
 use bevy::tasks::{IoTaskPool, Task, futures::check_ready};
 use di_core::format::{date, money};
+use di_core::logo::{self, Logo};
 use di_core::save::Store;
 use di_lang::{Phrase, phrase};
 use std::time::SystemTime;
@@ -19,6 +20,7 @@ pub(super) struct Summary {
     pub day: u32,
     pub cash: f64,
     pub backup: bool,
+    pub logo: Logo,
 }
 
 impl Summary {
@@ -50,6 +52,17 @@ impl Catalog {
             .find_map(|(slot, e)| Some((*slot, e.game.as_ref().ok()?)))
     }
 
+    pub fn entry(&self, slot: Slot) -> Option<&Entry> {
+        let mut list = self.list.iter();
+        list.find(|(s, _)| *s == slot).map(|(_, entry)| entry)
+    }
+
+    /// Партию удалили: её номер снова свободен.
+    pub fn remove(&mut self, slot: Slot) {
+        self.list.retain(|(s, _)| *s != slot);
+        *self = Self::new(std::mem::take(&mut self.list));
+    }
+
     pub fn sheets(&self) -> usize {
         self.list.len().div_ceil(PER_SHEET).max(1)
     }
@@ -76,6 +89,9 @@ impl Catalog {
                     day: save.game.world.cities.day,
                     cash: company.cash,
                     backup: save.recovered,
+                    logo: logo::read(&store.path(slot).with_extension("logos"))
+                        .remove(&save.game.player)
+                        .unwrap_or(Logo::standard(save.game.player)),
                 }
             });
             Some((slot, Entry { modified, game }))
@@ -119,6 +135,7 @@ pub(super) fn ready(sec: u64) -> Entry {
             day: 0,
             cash: 0.0,
             backup: false,
+            logo: Logo::default(),
         }),
     }
 }
@@ -149,5 +166,10 @@ mod tests {
         assert_eq!((c.free, c.sheets()), (slot(4), 2));
         let order: Vec<_> = c.list.iter().map(|(s, _)| s.number()).collect();
         assert_eq!(order, [2, 11, 1, 3, 5, 6]);
+
+        let mut c = c;
+        c.remove(slot(3));
+        assert!(c.entry(slot(3)).is_none() && c.entry(slot(2)).is_some());
+        assert_eq!((c.free, c.sheets(), c.list.len()), (slot(3), 1, 5));
     }
 }

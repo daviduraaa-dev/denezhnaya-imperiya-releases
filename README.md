@@ -1,17 +1,17 @@
 # Денежная империя
 
-**English:** Money Empire is a free business sim for Windows, now in English, French, Brazilian Portuguese and Spanish. [Download the installer](https://github.com/daviduraaa-dev/denezhnaya-imperiya-releases/releases/download/v0.4.0/denezhnaya-imperiya-loader.exe), open it, then pick your language in the launcher or the main menu.
+**English:** Money Empire is a free business sim for Windows, now in English, French, Brazilian Portuguese and Spanish. [Download the installer](https://github.com/daviduraaa-dev/denezhnaya-imperiya-releases/releases/download/v0.5.0/denezhnaya-imperiya-loader.exe), open it, then pick your language in the launcher or the main menu.
 
-Бизнес-симулятор для Windows. Начните с одного магазина в большом живом городе и постройте компанию на всю страну: фермы, заводы, дома, банк и биржа. Играть можно одному или с друзьями, на русском, английском, французском, португальском (Бразилия) и испанском.
+Бизнес-симулятор для Windows. Начните с одного магазина в большом живом городе и постройте компанию на всю страну: фермы, заводы, дома, банк и биржа. Чтобы победить, поглотите соперников. Играть можно одному или с друзьями, на русском, английском, французском, португальском (Бразилия) и испанском.
 
 ![Столица](media/01-столица.jpg)
 
 ## Скачать
 
-### [⬇ Скачать игру (загрузчик, 1,4 МБ)](https://github.com/daviduraaa-dev/denezhnaya-imperiya-releases/releases/download/v0.4.0/denezhnaya-imperiya-loader.exe)
+### [⬇ Скачать игру (загрузчик, 1,4 МБ)](https://github.com/daviduraaa-dev/denezhnaya-imperiya-releases/releases/download/v0.5.0/denezhnaya-imperiya-loader.exe)
 
 1. Положите файл в обычную папку, например «Игры».
-2. Откройте его и нажмите «Скачать». Загрузится около 129 МБ, на рабочем столе появится значок игры, и откроется лаунчер.
+2. Откройте его и нажмите «Скачать». Загрузится около 130 МБ, на рабочем столе появится значок игры, и откроется лаунчер.
 3. Дальше открывайте игру этим значком. О новой версии лаунчер сообщит сам: нажмите «Обновить». Сохранения останутся.
 
 **Уже играете в 0.2.0?** Скачайте новый загрузчик, положите его на место старого и нажмите «Обновить». Это нужно один раз: старый загрузчик сам себя не обновляет.
@@ -23,8 +23,8 @@
 <details>
 <summary>Другие способы скачать</summary>
 
-- [Загрузчик в zip](https://github.com/daviduraaa-dev/denezhnaya-imperiya-releases/releases/download/v0.4.0/denezhnaya-imperiya-loader.zip) — если браузер не даёт скачать exe. Сначала распакуйте архив.
-- [Игра целиком, 129 МБ](https://github.com/daviduraaa-dev/denezhnaya-imperiya-releases/releases/download/v0.4.0/denezhnaya-imperiya-windows.zip) — без загрузчика. Распакуйте в обычную папку и откройте «Денежная империя.exe». Новые версии предложит лаунчер.
+- [Загрузчик в zip](https://github.com/daviduraaa-dev/denezhnaya-imperiya-releases/releases/download/v0.5.0/denezhnaya-imperiya-loader.zip) — если браузер не даёт скачать exe. Сначала распакуйте архив.
+- [Игра целиком, 130 МБ](https://github.com/daviduraaa-dev/denezhnaya-imperiya-releases/releases/download/v0.5.0/denezhnaya-imperiya-windows.zip) — без загрузчика. Распакуйте в обычную папку и откройте «Денежная империя.exe». Новые версии предложит лаунчер.
 
 Зелёная кнопка «Code» скачивает исходный код, а не игру.
 </details>
@@ -33,6 +33,9 @@
 
 ## Что есть в игре
 
+- **Победа и соперники.** Соперники тоже выходят на биржу, скупают друг друга и могут забрать вашу компанию. Поглотите их первым. После победы можно играть дальше.
+- **Своё название и логотип** компании: готовый значок или ваша картинка.
+- **Рабочий дух.** Довольные сотрудники работают быстрее, недовольные уходят и бастуют.
 - **Пять языков.** Кнопка с названием языка — в лаунчере и в главном меню, а в игре — «Настройки» → «Язык».
 - **200 городов** со своим климатом, ценами и землёй.
 - **Своё производство:** вырастите пшеницу, сделайте муку и хлеб, продайте в своём магазине.

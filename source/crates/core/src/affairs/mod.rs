@@ -9,21 +9,25 @@ mod campaigns;
 mod catalog;
 mod industries;
 mod services;
+mod staff;
 
 use di_lang::{Key, phrase};
 use serde::{Deserialize, Serialize};
 
+use crate::bots::Strength;
 use crate::buildings::{Building, CompanyStage, Property};
 use crate::company::{Company, CompanyId, OwnedBuilding};
 use crate::country::{CityId, Country};
 use crate::economy::{Purpose, World};
 use crate::finance::Reply;
 use crate::format::money;
-use crate::managers::Role;
+use crate::managers::{Limit, Role};
 use crate::random::Random;
 
 pub use campaigns::{Campaign, CampaignDef, CampaignKind, Effect, capital};
 pub use catalog::{Choice, EventDef, Outcome, Sector, SectorDef};
+pub(crate) use staff::requests;
+pub use staff::{STRIKE, THREAT};
 
 /// Репутация новой компании и наибольшая возможная.
 pub const MAX_REPUTATION: f64 = 100.0;
@@ -80,14 +84,20 @@ pub struct Open {
     pub scene: Scene,
     /// День мира, когда ивент случился.
     pub day: u32,
-    /// Месячный оборот, от которого считаются деньги, $.
+    /// От чего считаются деньги: месячный оборот, а у ивентов о сотрудниках — месячные зарплаты
+    /// предприятия, $.
     pub turnover: f64,
 }
 
 impl Open {
     /// В этот день выбор будет сделан сам.
     pub fn deadline(&self) -> u32 {
-        self.day + DEADLINE
+        let days = if self.event == STRIKE {
+            crate::spirit::STRIKE_DAYS
+        } else {
+            DEADLINE
+        };
+        self.day + days
     }
 
     /// Доля оборота в деньгах.
@@ -103,6 +113,8 @@ pub enum By {
     /// Срок вышел, и выбор сделан случайно.
     Chance,
     Managers,
+    /// Кадровик, на деньги рабочего духа.
+    Staff,
 }
 
 /// Решённый ивент.
@@ -156,6 +168,20 @@ impl Default for Affairs {
 }
 
 impl Affairs {
+    /// Новый ивент ждёт ответа. Возвращает его номер.
+    pub(crate) fn ask(&mut self, event: EventId, scene: Scene, day: u32, turnover: f64) -> u32 {
+        let id = self.next;
+        self.next += 1;
+        self.open.push(Open {
+            id,
+            event,
+            scene,
+            day,
+            turnover,
+        });
+        id
+    }
+
     /// Множитель привлекательности магазинов: при полной репутации ровно 1.
     pub fn demand(&self) -> f64 {
         0.6 + 0.4 * (self.reputation / MAX_REPUTATION)
@@ -254,14 +280,10 @@ impl World {
         spots
     }
 
-    /// Крупная ли компания: акционерное общество. Боты стадию не меняют, у них смотрим капитал.
+    /// Крупная ли компания: акционерное общество. У ботов смотрим и капитал: стадию они меняют не сразу.
     fn is_public(&self, id: CompanyId) -> bool {
         self.companies[id.index()].stage == CompanyStage::Public
             || self.is_bot(id) && self.net_worth(id) >= CompanyStage::Public.def().need
-    }
-
-    fn is_bot(&self, id: CompanyId) -> bool {
-        self.bots.binary_search_by_key(&id, |b| b.company).is_ok()
     }
 
     /// Шанс ивента компании сегодня, `0..=1`, с учётом настроек партии.
@@ -296,7 +318,8 @@ impl World {
             let affairs = &mut self.companies[id.index()].affairs;
             affairs.reputation = (affairs.reputation + RECOVERY).min(MAX_REPUTATION);
             let mut random = Purpose::Affairs.random(self.seed, day, u64::from(id.0));
-            let late = affairs.open.iter().filter(|o| o.deadline() <= day);
+            let late = affairs.open.iter();
+            let late = late.filter(|o| o.deadline() <= day && o.event != STRIKE);
             for open in late.map(|o| o.id).collect::<Vec<_>>() {
                 self.decide_for(id, open, &mut random);
             }
@@ -305,10 +328,7 @@ impl World {
                 self.decide_for(id, open, &mut random);
             }
             self.pay_managers(id);
-            let managers = &self.companies[id.index()].managers;
-            if managers.get(Role::Affairs).is_some_and(|m| m.working) {
-                self.manage(id);
-            }
+            self.manage(id);
         }
     }
 
@@ -370,16 +390,7 @@ impl World {
             return None;
         }
         let event = *random.pick(&events);
-        let open = Open {
-            id: affairs.next,
-            event,
-            scene,
-            day,
-            turnover,
-        };
-        affairs.next += 1;
-        affairs.open.push(open);
-        Some(open.id)
+        Some(affairs.ask(event, scene, day, turnover))
     }
 
     /// Случайный выбор из тех, на которые хватает денег.
@@ -396,30 +407,78 @@ impl World {
         let _ = self.resolve(id, open, choice, By::Chance);
     }
 
+    /// Бот отвечает на ивент сотрудников сразу: сильный — самым выгодным, остальные — как придётся.
+    pub(crate) fn answer_for_bot(&mut self, id: CompanyId, open: u32) {
+        let Ok(bot) = self.bots.binary_search_by_key(&id, |b| b.company) else {
+            return;
+        };
+        let company = &self.companies[id.index()];
+        let event = company.affairs.open.iter().find(|o| o.id == open).copied();
+        let best = event
+            .filter(|_| self.bots[bot].strength == Strength::Strong)
+            .and_then(|o| {
+                let room = MAX_REPUTATION - company.affairs.reputation;
+                o.event.def().best(room, |c| {
+                    c.sure() && o.share(c.cost) <= company.cash.max(0.0)
+                })
+            });
+        if let Some(choice) = best {
+            // выбор взят из каталога, отказа не бывает
+            let _ = self.resolve(id, open, choice, By::Chance);
+        } else {
+            // старшая половина не ноль: младшие номера заняты компаниями
+            let part = (u64::from(id.0) + 1) << 32 | u64::from(open);
+            let mut random = Purpose::Spirit.random(self.seed, self.cities.day, part);
+            self.decide_for(id, open, &mut random);
+        }
+    }
+
     /// Управляющий делами отвечает на мелкие ивенты, исход у него всегда удачный. Ответ, который увёл
-    /// бы счёт ниже предела игрока, он не выбирает; нет другого — ивент ждёт игрока.
+    /// бы счёт ниже предела игрока, он не выбирает; нет другого — ивент ждёт игрока. Просьбы
+    /// сотрудников и забастовки берёт кадровик, если у него есть деньги на рабочий дух: забастовку он
+    /// решает только оплатой, без риска.
     pub(crate) fn manage(&mut self, id: CompanyId) {
         let open = self.companies[id.index()].affairs.open.clone();
-        for open in open.iter().filter(|o| !o.event.def().major()) {
+        for open in &open {
             let company = &self.companies[id.index()];
-            let (spare, room) = (company.spare(), MAX_REPUTATION - company.affairs.reputation);
             let def = open.event.def();
+            let works = |role| company.managers.get(role).is_some_and(|m| m.working);
+            let staff = open.event.sector == Sector::Staff
+                && works(Role::Staff)
+                && company.managers.limit(Limit::Spirit) > 0.0;
+            let (role, by, spare) = if staff {
+                (Role::Staff, By::Staff, company.spirit_money())
+            } else {
+                (Role::Affairs, By::Managers, company.spare())
+            };
+            if !works(role) || def.major() && !staff {
+                continue;
+            }
+            let room = MAX_REPUTATION - company.affairs.reputation;
             let fits = |c: &Choice| {
+                // забастовку — без риска, а дух кадровик не роняет: дурной ответ выбирает игрок
+                if staff && !(c.outcome(true).spirit > 0.0 && (c.sure() || !def.major())) {
+                    return false;
+                }
                 let price = open.share(c.cost) - open.share(c.outcome(true).money).min(0.0);
                 price <= 0.0 || price <= spare
             };
             let Some(choice) = def.best(room, fits) else {
                 continue;
             };
-            if let Ok(text) = self.resolve(id, open.id, choice, By::Managers) {
+            if let Ok(text) = self.resolve(id, open.id, choice, by) {
                 let company = &mut self.companies[id.index()];
                 company.notify(phrase!(
                     "{role}: «{event}». {text}##ивент решён",
-                    role = Role::Affairs.def().name,
+                    role = role.def().name,
                     event = def.name,
                     text
                 ));
-                company.managers.count(Role::Affairs);
+                company.managers.count(role);
+                if staff {
+                    let spent = open.share(def.choices[usize::from(choice)].cost);
+                    company.managers.spend_on_spirit(spent);
+                }
             }
         }
     }
@@ -435,6 +494,10 @@ impl World {
         let index = company.affairs.open.iter().position(|o| o.id == open);
         let index = index.ok_or(Key("Этот ивент уже решён"))?;
         let event = company.affairs.open[index];
+        let mut buildings = company.buildings.iter();
+        if event.event.sector == Sector::Staff && !buildings.any(|b| b.spirit.waits(open)) {
+            return Err(Key("Этого предприятия больше нет").into());
+        }
         let def = event.event.def().choices.get(usize::from(choice));
         let def = def.ok_or(Key("Нет такого ответа"))?;
         let price = event.share(def.cost);
@@ -446,7 +509,8 @@ impl World {
         }
         let part = u64::from(id.0) << 40 | u64::from(open) << 8 | u64::from(choice);
         let mut random = Purpose::Choices.random(seed, event.day, part);
-        let lucky = by == By::Managers || random.number() * 100.0 < f64::from(def.chance);
+        let sure = matches!(by, By::Managers | By::Staff);
+        let lucky = sure || random.number() * 100.0 < f64::from(def.chance);
         let outcome = def.outcome(lucky);
         if price > 0.0 {
             company.spend(price);
@@ -478,6 +542,9 @@ impl World {
             money: result - price,
             reputation: affairs.reputation - before,
         });
+        if event.event.sector == Sector::Staff {
+            self.settle_staff(id, &event, outcome.spirit);
+        }
         Ok(outcome.text.into())
     }
 

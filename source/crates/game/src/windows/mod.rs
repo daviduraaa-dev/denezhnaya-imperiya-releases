@@ -21,6 +21,8 @@ pub mod news;
 mod property;
 pub mod prospect;
 pub mod reports;
+pub mod rivalry;
+pub mod spirit;
 #[cfg(test)]
 mod tests;
 
@@ -32,7 +34,7 @@ use di_lang::{Key, tr};
 use crate::art::{Art, Gallery};
 use crate::city::{
     GameCountry,
-    simulation::{ActionReply, Current, Session},
+    simulation::{ActionReply, Current, SaveState, Session},
 };
 use crate::display::Vsync;
 use crate::lines::money;
@@ -74,6 +76,8 @@ pub enum Action {
     /// Вкладка новостей и её страница.
     News(news::Tab, usize),
     Event(event::Deed),
+    /// Скупка, победа и разорение.
+    Rivalry(rivalry::Deed),
     /// Открыть или закрыть окошко разведки.
     Survey,
     /// Искать руду вокруг персонажа.
@@ -116,6 +120,7 @@ pub struct Windows {
     pub managers: managers::State,
     pub news: (news::Tab, usize),
     pub event: event::State,
+    pub rivalry: rivalry::State,
     pub prospect: prospect::State,
     /// Последний ответ экономики на команду окна или ошибка ввода.
     pub status: Option<di_core::finance::Reply>,
@@ -204,6 +209,7 @@ impl Windows {
                 self.manage(at.building);
                 self.business.slot = Some(at.slot);
             }
+            Action::Manager(managers::Deed::Building(id)) => self.manage(id),
             Action::Manager(deed) => {
                 self.status = None;
                 if let Some(command) = self.managers.act(deed) {
@@ -217,9 +223,20 @@ impl Windows {
                     send(command);
                 }
             }
+            Action::Rivalry(deed) => {
+                if deed == rivalry::Deed::Bank {
+                    self.open = Some(Kind::Bank);
+                    self.exchange.tab = exchange::Tab::Accounts;
+                }
+                if let Some(command) = self.rivalry.act(deed) {
+                    send(command);
+                }
+            }
             Action::Exchange(deed) => {
                 self.status = None;
                 if let exchange::Deed::Select(_) = deed {
+                    // и из списка соперников в сводках
+                    self.open = Some(Kind::Bank);
                     self.exchange.tab = exchange::Tab::Market;
                 }
                 if let Some(command) = self.exchange.act(deed, game) {
@@ -241,6 +258,8 @@ impl Windows {
                 self.cities.query.clone_from(&typed.text);
                 self.cities.page = 0;
             }
+            // команду отправляет окошко компании
+            Field::CompanyName => {}
             // команду отправляет панель здания; ответ виден и здесь
             Field::Tariff(..) => {
                 if typed.done && self.open == Some(Kind::Business) {
@@ -286,6 +305,7 @@ impl Plugin for WindowsPlugin {
                 demo::DemoPlugin,
                 event::EventPlugin,
                 hour::HourPlugin,
+                rivalry::RivalryPlugin,
             ))
             .add_systems(Startup, (spawn, prospect::spawn))
             .add_systems(
@@ -456,6 +476,9 @@ fn reset(mut windows: ResMut<Windows>) {
 
 /// Ивент закрывается раньше, чем Esc достанется полю ввода: поле под затемнением игрок не видит.
 fn close_event(mut keys: ResMut<ButtonInput<KeyCode>>, mut windows: ResMut<Windows>) {
+    if windows.rivalry.is_open() && keys.clear_just_pressed(KeyCode::Escape) {
+        windows.rivalry.later();
+    }
     if windows.event.is_open() && keys.clear_just_pressed(KeyCode::Escape) {
         windows.event.act(event::Deed::Close);
     }
@@ -551,7 +574,7 @@ fn clicks(
     current: Res<Current>,
     session: Option<Res<Session>>,
     mut sheet: ResMut<SheetOpen>,
-    (mut prefs, mut vsync): (ResMut<Preferences>, ResMut<Vsync>),
+    (mut prefs, mut vsync, mut state): (ResMut<Preferences>, ResMut<Vsync>, ResMut<SaveState>),
     mut window: Single<&mut Window, With<PrimaryWindow>>,
 ) {
     for click in clicks.read() {
@@ -588,6 +611,10 @@ fn clicks(
             _ => {}
         }
         windows.act(action.clone(), &snapshot.game, |c| session.send(c));
+        // итоги уже закрыты: партия сохранится без них
+        if *action == Action::Rivalry(rivalry::Deed::Menu) {
+            state.return_to_menu(session);
+        }
     }
 }
 
@@ -866,9 +893,12 @@ fn refresh(
     *last = Some(places);
 }
 
-/// Надпись кнопки ивента: сколько дней осталось.
-#[derive(Component)]
-struct DaysLeft;
+/// Надпись кнопки, которая ждёт ответа: сколько дней осталось.
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+enum DaysLeft {
+    Event,
+    Bid,
+}
 
 /// Кнопки окон слева: в партии видны всегда, кнопка открытого окна золотая.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -879,8 +909,8 @@ fn tools(
     font: Option<Res<UiFont>>,
     bar: Single<(Entity, &mut Visibility), With<Tools>>,
     current: Res<Current>,
-    mut drawn: Local<Option<(Option<Kind>, Option<u32>, Color, bool, di_lang::Lang)>>,
-    mut days: Query<&mut Text, With<DaysLeft>>,
+    mut drawn: Local<Option<(Option<Kind>, Option<u32>, bool, Color, bool, di_lang::Lang)>>,
+    mut days: Query<(&mut Text, &DaysLeft)>,
 ) {
     let (bar, mut visibility) = bar.into_inner();
     visibility.set_if_neq(if session.is_some() {
@@ -898,6 +928,8 @@ fn tools(
         };
         format!("{name}\n{}", event::days(w.left))
     });
+    let bid = current.0.as_ref().and_then(|s| rivalry::waiting(&s.game));
+    let bid = bid.map(|left| format!("{}\n{}", tr!("Скупка"), event::days(left)));
     // без академии кнопка серая, но нажимается: окошко объясняет, что построить
     let known = current.0.as_ref();
     let survey = if windows.prospect.open {
@@ -908,11 +940,22 @@ fn tools(
         OFF
     };
     let lang = di_lang::current();
-    let now = Some((windows.open, waiting.map(|w| w.id), survey, sheet.0, lang));
+    let now = Some((
+        windows.open,
+        waiting.map(|w| w.id),
+        bid.is_some(),
+        survey,
+        sheet.0,
+        lang,
+    ));
     if *drawn == now {
         // новый день меняет только надпись: пересозданная кнопка теряла бы начатый щелчок
-        if let Some(label) = label {
-            for mut text in &mut days {
+        for (mut text, what) in &mut days {
+            let label = match what {
+                DaysLeft::Event => &label,
+                DaysLeft::Bid => &bid,
+            };
+            if let Some(label) = label {
                 text.set_if_neq(Text(label.clone()));
             }
         }
@@ -955,14 +998,23 @@ fn tools(
             let show = Action::Event(event::Deed::Show(w.id));
             list.push((label, Sticker::Briefcase, Tone::Danger.color(), show));
         }
+        if let Some(label) = bid {
+            let show = Action::Rivalry(rivalry::Deed::Show);
+            list.push((label, Sticker::Chart, Tone::Danger.color(), show));
+        }
         for (label, sticker, color, action) in list {
             p.spawn(Node {
                 flex_direction: FlexDirection::Column,
                 ..default()
             })
             .with_children(|b| {
-                if matches!(action, Action::Event(_)) {
-                    button_with(b, &font.0, &label, color, Act(action), DaysLeft);
+                let days = match action {
+                    Action::Event(_) => Some(DaysLeft::Event),
+                    Action::Rivalry(_) => Some(DaysLeft::Bid),
+                    _ => None,
+                };
+                if let Some(days) = days {
+                    button_with(b, &font.0, &label, color, Act(action), days);
                 } else {
                     button(b, &font.0, &label, color, Act(action));
                 }

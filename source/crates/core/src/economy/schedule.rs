@@ -73,7 +73,7 @@ fn groups(today: Today, companies: &[Company]) -> Vec<Vec<usize>> {
     let mut renters: Vec<(usize, usize)> = Vec::new();
     for (i, company) in companies.iter().enumerate() {
         let buildings = company.buildings.iter().filter(|b| !b.stored);
-        for (_, unit) in buildings.flat_map(|b| b.units()) {
+        for (b, unit) in buildings.flat_map(|b| b.units().map(move |(_, u)| (b, u))) {
             if let Some(chosen @ HaulierId::Hired { .. }) = unit.carrier {
                 let fleet = hired.hauliers.iter().position(|h| h.id == chosen);
                 renters.extend(fleet.map(|fleet| (fleet, i)));
@@ -84,7 +84,7 @@ fn groups(today: Today, companies: &[Company]) -> Vec<Vec<usize>> {
                 let capacity = unit.kind.effective_capacity(
                     unit.level,
                     unit.product,
-                    unit.staffing(),
+                    b.effort(unit),
                     &company.stats,
                     &company.studied,
                 );

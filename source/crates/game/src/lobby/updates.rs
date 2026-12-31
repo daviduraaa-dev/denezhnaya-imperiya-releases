@@ -394,7 +394,7 @@ pub(super) fn progress(
     }
 }
 
-impl Layout {
+impl Layout<'_> {
     /// Уведомление на первой странице, под кнопкой «Играть».
     pub(super) fn update_notice(&mut self, p: &mut ChildSpawnerCommands, lobby: &Lobby) {
         let Some(updates) = lobby.updates.as_ref().filter(|u| u.is_notable()) else {

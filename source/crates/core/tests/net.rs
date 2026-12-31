@@ -3,6 +3,7 @@ use bevy_tasks::{ComputeTaskPool, TaskPoolBuilder};
 use di_core::{
     clock::Speed,
     command::Token,
+    logo::{self, Logo},
     net::{self, Client, Doing, Host, PORTS, Place, Status},
     save::{Slot, Store},
     settings::Settings,
@@ -168,7 +169,12 @@ fn saves_keep_every_company_and_old_saves_open() {
     let path = store.path(Slot::from_number(2).unwrap());
     let file = std::fs::read(&path).unwrap();
     let managers: Vec<_> = g.world.companies.iter().map(|c| &c.managers).collect();
-    let tail = 2 + postcard::to_allocvec(&managers).unwrap().len();
+    let spirits =
+        |c: &di_core::Company| -> Vec<_> { c.buildings.iter().map(|b| b.spirit.clone()).collect() };
+    let spirits: Vec<_> = g.world.companies.iter().map(spirits).collect();
+    let tail = 2 + postcard::to_allocvec(&(managers, &g.world.rivalry, spirits))
+        .unwrap()
+        .len();
     let data = &file[12..file.len() - tail];
     let mut old = b"DIWS".to_vec();
     old.extend(3u32.to_le_bytes());
@@ -627,5 +633,68 @@ fn seats_are_limited() {
     assert_eq!(closed(&join(20)), "В игре уже нет мест");
     drop(all);
     drop((host, sim));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Названия и логотипы видят все, хранит их хозяин, а вернувшийся друг получает свои обратно.
+#[test]
+fn names_and_logos_are_shared_and_kept() {
+    let _ports = ports();
+    let (store, dir) = store("names");
+    let sim = Simulation::start(MAP.clone(), store.clone(), Slot::FIRST, None).unwrap();
+    wait("партия", || sim.snapshot());
+    let own = |byte| Logo::own(vec![byte; logo::PIXELS]).unwrap();
+    let me = CompanyId(0);
+    sim.logos().set(me, own(1));
+    sim.send(Command::Rename("Альфа".into())).unwrap();
+    // название, выбранное до открытия партии, остаётся
+    let host = Host::open(&sim, "Алиса", LOCAL).unwrap();
+    let bob = connect(&host, "Боб", BOB, host.code());
+    let id = seen(&bob).player;
+    // логотип хозяина приходит раньше первого снимка, своего у гостя ещё нет
+    assert_eq!(bob.logos().chosen(me), Some(own(1)));
+    assert_eq!(bob.logos().chosen(id), None);
+    assert_eq!(seen(&bob).world.companies[0].name, "Альфа");
+
+    for (name, reason) in [
+        ("  ", "Введите название"),
+        ("альфа", "уже занято"),
+        ("слишком длинное название компании", "до 20"),
+    ] {
+        bob.send(Command::Rename(name.into())).unwrap();
+        assert!(reply(&bob).unwrap_err().ru().contains(reason), "{name}");
+    }
+    assert_eq!(seen(&bob).company().name, "Компания Боб");
+    bob.send(Command::Rename(" Çedilla  Ñandú ".into()))
+        .unwrap();
+    reply(&bob).unwrap();
+    assert_eq!(seen(&bob).company().name, "Çedilla Ñandú");
+    bob.set_logo(&own(2)).unwrap();
+    wait("логотип друга у хозяина", || {
+        (sim.logos().get(id) == own(2)).then_some(())
+    });
+    let vera = connect(&host, "Вера", [9; 16], host.code());
+    seen(&vera);
+    assert_eq!(vera.logos().get(id), own(2));
+    assert_eq!(vera.logos().get(me), own(1));
+    // смена посреди игры доходит до всех
+    sim.logos().set(me, own(3));
+    for client in [&bob, &vera] {
+        wait("новый логотип хозяина", || {
+            (client.logos().get(me) == own(3)).then_some(())
+        });
+    }
+    sim.save().unwrap();
+    drop((bob, vera, host, sim));
+
+    let sim = Simulation::start(MAP.clone(), store, Slot::FIRST, None).unwrap();
+    wait("загрузка", || sim.snapshot());
+    let host = Host::open(&sim, "Алиса", LOCAL).unwrap();
+    let bob = connect(&host, "Боб", BOB, host.code());
+    assert_eq!(seen(&bob).company().name, "Çedilla Ñandú");
+    assert_eq!(seen(&bob).world.companies[0].name, "Альфа");
+    assert_eq!(bob.logos().chosen(id), Some(own(2)));
+    assert_eq!(bob.logos().chosen(me), Some(own(3)));
+    drop((bob, host, sim));
     std::fs::remove_dir_all(dir).unwrap();
 }

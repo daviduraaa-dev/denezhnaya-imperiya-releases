@@ -216,7 +216,7 @@ fn emblem(p: &mut ChildSpawnerCommands, title: Title) {
     }
 }
 
-impl Layout {
+impl Layout<'_> {
     fn link(
         &mut self,
         p: &mut ChildSpawnerCommands,
@@ -586,7 +586,7 @@ impl Layout {
 
 pub(super) fn draw(
     commands: &mut Commands,
-    layout: &mut Layout,
+    layout: &mut Layout<'_>,
     title: Title,
     lobby: &Lobby,
     art: &Artwork,

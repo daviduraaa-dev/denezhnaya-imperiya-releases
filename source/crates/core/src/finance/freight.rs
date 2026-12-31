@@ -5,7 +5,7 @@
 
 use super::Reply;
 use crate::World;
-use crate::company::{Company, CompanyId, Unit, UnitRef};
+use crate::company::{Company, CompanyId, OwnedBuilding, Unit, UnitRef};
 use crate::config::{FREIGHT_FEE, FREIGHT_KG, FREIGHT_KM, PORT_MARKUP, Tariff};
 use crate::country::{CityId, Country, Fare, Haulier, HaulierId};
 use crate::format::money;
@@ -116,7 +116,8 @@ pub(crate) fn open_fleets(country: &Country, companies: &[Company]) -> OpenFleet
         if company.away {
             continue;
         }
-        for building in company.buildings.iter().filter(|b| !b.stored) {
+        let ready = |b: &&OwnedBuilding| !b.stored && !b.spirit.idle();
+        for building in company.buildings.iter().filter(ready) {
             let Some(city) = country.city_of(building.plot) else {
                 continue;
             };

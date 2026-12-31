@@ -1,4 +1,5 @@
 use super::{slots::PER_SHEET, *};
+use crate::logo::{LogoImages, picture};
 use di_core::format::money;
 use di_lang::{Key, tr};
 
@@ -38,8 +39,8 @@ fn rule(parent: &mut ChildSpawnerCommands, width: f32) {
     ));
 }
 
-/// Знак компании из трёх башен. Остаётся чётким при любом масштабе.
-fn logo(parent: &mut ChildSpawnerCommands) {
+/// Знак игры из трёх башен. Остаётся чётким при любом масштабе.
+fn towers(parent: &mut ChildSpawnerCommands) {
     parent
         .spawn(Node {
             align_items: AlignItems::End,
@@ -67,9 +68,11 @@ fn logo(parent: &mut ChildSpawnerCommands) {
         });
 }
 
-pub(super) struct Layout {
+pub(super) struct Layout<'a> {
     pub(super) font: Handle<Font>,
     next: usize,
+    logos: &'a mut LogoImages,
+    images: &'a mut Assets<Image>,
 }
 
 /// Подсказки из исходного меню, клавиши — этой версии.
@@ -112,7 +115,7 @@ pub const HELP: [(Key, Key); 7] = [
     ),
 ];
 
-impl Layout {
+impl Layout<'_> {
     fn control(&mut self, action: Action) -> Button {
         let index = self.next;
         self.next += 1;
@@ -125,6 +128,28 @@ impl Layout {
         action: Action,
         name: impl ToString,
         primary: bool,
+    ) {
+        self.wide(p, action, name, primary, None);
+    }
+
+    /// Кнопка с логотипом перед надписью.
+    pub(super) fn with_logo(
+        &mut self,
+        p: &mut ChildSpawnerCommands,
+        action: Action,
+        logo: &Logo,
+        name: impl ToString,
+    ) {
+        self.wide(p, action, name, false, Some(logo));
+    }
+
+    fn wide(
+        &mut self,
+        p: &mut ChildSpawnerCommands,
+        action: Action,
+        name: impl ToString,
+        primary: bool,
+        logo: Option<&Logo>,
     ) {
         let base = if primary { GOLD } else { TILE };
         let color = if primary { INK } else { IVORY };
@@ -155,7 +180,17 @@ impl Layout {
             BoxShadow::new(Color::srgba(0., 0., 0., 0.36), px(0), px(3), px(0), px(7)),
         ))
         .with_children(|b| {
-            b.spawn(label(name, &self.font, 18., color));
+            if let Some(logo) = logo {
+                self.logo(b, logo, 30.);
+            }
+            b.spawn((
+                label(name, &self.font, 18., color),
+                Node {
+                    flex_grow: 1.,
+                    flex_shrink: 1.,
+                    ..default()
+                },
+            ));
             b.spawn(label(
                 "›",
                 &self.font,
@@ -163,6 +198,78 @@ impl Layout {
                 if primary { INK } else { GOLD },
             ));
         });
+    }
+
+    /// Кнопка по размеру надписи.
+    pub(super) fn small(&mut self, p: &mut ChildSpawnerCommands, action: Action, name: String) {
+        p.spawn((
+            self.control(action),
+            Node {
+                flex_shrink: 0.,
+                padding: UiRect::axes(px(10), px(3)),
+                border: UiRect::all(px(1)),
+                border_radius: BorderRadius::all(px(5)),
+                ..default()
+            },
+            button_finish(TILE),
+            BorderColor::all(BRASS),
+        ))
+        .with_children(|b| {
+            b.spawn(label(name, &self.font, 14., IVORY));
+        });
+    }
+
+    /// Клетка выбора: значок или цвет.
+    pub(super) fn tile(
+        &mut self,
+        p: &mut ChildSpawnerCommands,
+        action: Action,
+        tint: Option<Color>,
+        (w, h): (f32, f32),
+        chosen: bool,
+        logo: Option<&Logo>,
+    ) {
+        let edge = if chosen { GOLD } else { Color::NONE };
+        p.spawn((
+            self.control(action),
+            Node {
+                width: px(w),
+                height: px(h),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                border: UiRect::all(px(3)),
+                border_radius: BorderRadius::all(px(9)),
+                ..default()
+            },
+            button_finish(tint.unwrap_or(TILE)),
+            BorderColor::all(edge),
+        ))
+        .with_children(|p| {
+            if let Some(logo) = logo {
+                self.logo(p, logo, h - 14.);
+            }
+        });
+    }
+
+    pub(super) fn logo(&mut self, p: &mut ChildSpawnerCommands, logo: &Logo, side: f32) {
+        p.spawn(picture(self.logos.get(self.images, logo), side));
+    }
+
+    /// Логотип и название компании.
+    pub(super) fn named(&mut self, p: &mut ChildSpawnerCommands, logo: &Logo, name: String) {
+        p.spawn(Node {
+            column_gap: px(12),
+            align_items: AlignItems::Center,
+            ..default()
+        })
+        .with_children(|p| {
+            self.logo(p, logo, 48.);
+            p.spawn(label(name, &self.font, 22., IVORY));
+        });
+    }
+
+    pub(super) fn fact(&self, p: &mut ChildSpawnerCommands, s: impl ToString) {
+        p.spawn(label(s, &self.font, 16., GOLD));
     }
 
     pub(super) fn note(&self, p: &mut ChildSpawnerCommands, s: impl ToString) {
@@ -178,7 +285,7 @@ impl Layout {
         let home = Action::Page(Page::Home);
         match lobby.page {
             Page::Home => {
-                logo(p);
+                towers(p);
                 p.spawn(label(tr!("ДЕНЕЖНАЯ"), &self.font, 53., IVORY));
                 p.spawn(label(tr!("ИМПЕРИЯ"), &self.font, 57., GOLD));
                 rule(p, 290.);
@@ -204,6 +311,8 @@ impl Layout {
                 self.button(p, Action::Page(Page::Help), tr!("Как играть"), false);
                 self.button(p, Action::Exit, tr!("Выход"), false);
             }
+            Page::Company => self.company(p, lobby),
+            Page::Erase => self.erase(p, lobby),
             Page::Friends => self.friends(p, lobby),
             Page::Join => self.join(p, lobby),
             Page::Help => {
@@ -276,7 +385,7 @@ impl Layout {
                     SOFT,
                 ));
                 self.button(p, Action::Custom, tr!("Свои настройки"), false);
-                self.button(p, home, tr!("Назад"), false);
+                self.button(p, Action::Page(Page::Company), tr!("Назад"), false);
             }
             Page::Custom => {
                 self.title(p, tr!("Свои настройки"));
@@ -352,21 +461,35 @@ impl Layout {
                     let sheet = catalog.list.iter().skip(lobby.sheet * PER_SHEET);
                     for (slot, entry) in sheet.take(PER_SHEET) {
                         let n = slot.number();
-                        match &entry.game {
-                            Err(reason) => {
-                                let text = format!("{n:02}    {reason}");
-                                p.spawn(label(text, &self.font, 15., GOLD));
-                            }
+                        let text = match &entry.game {
+                            Err(reason) => format!("{n:02}    {reason}"),
                             Ok(game) => {
                                 let name = format!("{n:02}    {}", game.name);
-                                self.button(p, Action::Select(*slot), &name, false);
+                                self.with_logo(p, Action::Select(*slot), &game.logo, name);
                                 let mut text = game.details();
                                 if game.backup {
                                     text += &tr!("   ·   из копии");
                                 }
-                                p.spawn(label(text, &self.font, 15., GOLD));
+                                text
                             }
-                        }
+                        };
+                        p.spawn(Node {
+                            justify_content: JustifyContent::SpaceBetween,
+                            align_items: AlignItems::Center,
+                            column_gap: px(10),
+                            margin: UiRect::vertical(px(-4)),
+                            ..default()
+                        })
+                        .with_children(|p| {
+                            p.spawn((
+                                label(text, &self.font, 15., GOLD),
+                                Node {
+                                    flex_shrink: 1.,
+                                    ..default()
+                                },
+                            ));
+                            self.small(p, Action::AskErase(*slot), tr!("Удалить"));
+                        });
                     }
                     if catalog.sheets() > 1 {
                         let text = tr!(
@@ -376,6 +499,8 @@ impl Layout {
                         );
                         self.button(p, Action::Sheet, &text, false);
                     }
+                } else {
+                    p.spawn(label(tr!("Читаем сохранения…"), &self.font, 16., SOFT));
                 }
                 self.button(p, home, tr!("Назад"), false);
             }
@@ -397,6 +522,8 @@ pub(super) fn render(
     lobby: Option<ResMut<Lobby>>,
     assets: Res<AssetServer>,
     artwork: Option<Res<launcher::Artwork>>,
+    mut logos: ResMut<LogoImages>,
+    mut images: ResMut<Assets<Image>>,
 ) {
     let Some(mut lobby) = lobby else { return };
     if !lobby.dirty {
@@ -407,6 +534,8 @@ pub(super) fn render(
     let mut layout = Layout {
         font: assets.load("fonts/FiraSans-Bold.ttf"),
         next: 0,
+        logos: &mut logos,
+        images: &mut images,
     };
     if let Some(title) = lobby.launcher {
         let art = artwork
@@ -457,9 +586,9 @@ pub(super) fn render(
             .with_children(|parent| layout.contents(parent, &lobby));
             let card = lobby.catalog.as_ref().and_then(|c| {
                 let (_, game) = c.latest()?;
-                Some((tr!("ПОСЛЕДНЯЯ ПАРТИЯ"), game.name.clone(), game.details()))
+                Some((tr!("ПОСЛЕДНЯЯ ПАРТИЯ"), game))
             });
-            if let Some((heading, name, details)) = card {
+            if let Some((heading, game)) = card {
                 p.spawn((
                     Node {
                         position_type: PositionType::Absolute,
@@ -479,8 +608,8 @@ pub(super) fn render(
                 ))
                 .with_children(|b| {
                     b.spawn(label(heading, &layout.font, 13., GOLD));
-                    b.spawn(label(name, &layout.font, 24., IVORY));
-                    b.spawn(label(details, &layout.font, 16., SOFT));
+                    layout.named(b, &game.logo, game.name.to_string());
+                    b.spawn(label(game.details(), &layout.font, 16., SOFT));
                 });
             }
         })

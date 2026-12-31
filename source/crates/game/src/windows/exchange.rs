@@ -14,7 +14,7 @@ use di_core::{
 };
 use di_lang::{Key, Num, Phrase, num, pieces, tr};
 
-use super::{Action, Contents, Item, Line, accounts, bank};
+use super::{Action, Contents, Item, Line, accounts, bank, rivalry};
 use crate::lines::{Field, Tone};
 use crate::lines::{date, money};
 use crate::quotes::{self, Look, Quotes, ZOOMS};
@@ -118,6 +118,8 @@ pub enum Trade {
     Respond(u64, bool),
     Issue(u32),
     UpgradeStage,
+    /// Скупить компанию: на сколько процентов дороже наименьшей цены.
+    Bid(CompanyId, u32),
 }
 
 impl State {
@@ -214,6 +216,11 @@ impl State {
             Trade::Respond(id, yes) => Finance::Respond(id, yes),
             Trade::Issue(months) => Finance::Issue(amount, self.coupon / 100.0, months),
             Trade::UpgradeStage => Finance::UpgradeStage,
+            Trade::Bid(target, extra) => {
+                let least = game.world.least_bid(target);
+                let price = (least * f64::from(100 + extra)).ceil() / 100.0;
+                Finance::Bid(target, price)
+            }
         })
     }
 }
@@ -530,6 +537,8 @@ fn paper(game: &Game, state: &State) -> Vec<Line> {
         out.push(Line::Text(tr!(
             "Это ваша компания: покупка — выкуп своих акций с рынка; продажа — не больше 49% всего."
         )));
+    } else if let Stock::Public(id) = stock {
+        out.extend(rivalry::takeover(game, id));
     }
 
     out.push(titled(
@@ -866,6 +875,10 @@ fn company(game: &Game, state: &State) -> (Vec<Line>, Vec<Line>) {
             share = part(n)
         )));
     }
+    left.push(Line::Note(tr!(
+        "Собравший {share} ваших акций может объявить скупку компании. Выкупайте свои акции с рынка, чтобы этого не случилось.",
+        share = part(di_core::rivalry::BLOCK)
+    )));
 
     let mut right = vec![
         Line::Heading(tr!(

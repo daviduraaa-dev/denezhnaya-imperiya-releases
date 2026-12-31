@@ -4,7 +4,7 @@
 //! Здесь только содержимое: обычные функции без Bevy, их проверяют тесты.
 
 use di_core::{
-    Command, Country, Game, Source, UnitKind, UnitRef,
+    BuildingId, Command, Country, Game, Source, UnitKind, UnitRef,
     affairs::{By, Resolved, capital},
     managers::{Decision, Limit, LimitDef, Role, What},
 };
@@ -30,6 +30,8 @@ pub enum Deed {
     Page(usize),
     /// Открыть отдел, о котором запись журнала.
     Unit(UnitRef),
+    /// Открыть предприятие, если решение — о нём целиком.
+    Building(BuildingId),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,7 +60,7 @@ impl State {
             }
             Deed::Limit(limit, value) => return Some(Command::ManagerLimit(limit, value)),
             // отдел открывает [`super::Windows`]
-            Deed::Unit(_) => {}
+            Deed::Unit(_) | Deed::Building(_) => {}
         }
         None
     }
@@ -172,7 +174,8 @@ impl Entry<'_> {
 /// Решения всех менеджеров от свежих к старым.
 fn journal(out: &mut Vec<Line>, country: &Country, game: &Game, page: usize) {
     let company = game.company();
-    let events = company.affairs.log.iter().filter(|r| r.by == By::Managers);
+    let events = company.affairs.log.iter();
+    let events = events.filter(|r| matches!(r.by, By::Managers | By::Staff));
     let units = company.managers.log.iter().map(Entry::Unit);
     let mut log: Vec<Entry> = events.map(Entry::Event).chain(units).collect();
     log.sort_by_key(Entry::day);
@@ -191,11 +194,15 @@ fn journal(out: &mut Vec<Line>, country: &Country, game: &Game, page: usize) {
                 out.push(Line::Note(format!(
                     "{} · {} · {}",
                     date(solved.day),
-                    Role::Affairs.def().name,
+                    match solved.by {
+                        By::Staff => Role::Staff,
+                        _ => Role::Affairs,
+                    }
+                    .def()
+                    .name,
                     event::place(country, solved.event, solved.scene)
                 )));
-                let brand = solved.outcome().brand;
-                let change = event::changes(solved.reputation, solved.money, brand);
+                let change = event::changes(solved.reputation, solved.money, solved.outcome());
                 out.push(Line::Text(super::pair(
                     solved.event.def().name,
                     format!(
@@ -222,8 +229,15 @@ fn unit(out: &mut Vec<Line>, country: &Country, game: &Game, d: &Decision) {
         super::numbered(d.building, d.at.building)
     )));
     // здание могли продать или снести
-    let open = game.company().unit(d.at).is_some();
-    let link = open.then(|| item(tr!("Открыть"), Deed::Unit(d.at), Tone::Plain));
+    let company = game.company();
+    let (open, deed) = match d.what {
+        What::Spirit { .. } => {
+            let id = d.at.building;
+            (company.building(id).is_some(), Deed::Building(id))
+        }
+        _ => (company.unit(d.at).is_some(), Deed::Unit(d.at)),
+    };
+    let link = open.then(|| item(tr!("Открыть"), deed, Tone::Plain));
     let words = what(country, game, &d.what);
     out.push(Line::Entry(words, link.into_iter().collect()));
 }
@@ -303,6 +317,29 @@ fn what(country: &Country, game: &Game, what: &What) -> String {
             days = was.1,
             new_time = event::days(now.1)
         ),
+        What::Spirit {
+            deed,
+            was,
+            cost,
+            why,
+        } => {
+            let (deed, cost, spirit) = (deed.def().name, money(cost), num(was, 0));
+            match why {
+                Some(reason) => tr!(
+                    "{deed} за {cost}: рабочий дух был {spirit}, мешает {reason}",
+                    deed,
+                    cost,
+                    spirit,
+                    reason = reason.name(-1.0)
+                ),
+                None => tr!(
+                    "{deed} за {cost}: рабочий дух был {spirit}",
+                    deed,
+                    cost,
+                    spirit
+                ),
+            }
+        }
     }
 }
 
@@ -311,7 +348,7 @@ fn limit(game: &Game, limit: Limit) -> [Line; 2] {
     let LimitDef { name, presets, .. } = *limit.def();
     let value = game.company().managers.limit(limit);
     let label = |x: f64| match limit {
-        Limit::Reserve => money(x),
+        Limit::Reserve | Limit::Spirit => money(x),
         Limit::Quality if x == 0.0 => tr!("Любое"),
         Limit::Quality => num(x, 0).to_string(),
         Limit::Fare if x == 0.0 => tr!("Самый дешёвый"),
@@ -324,7 +361,7 @@ fn limit(game: &Game, limit: Limit) -> [Line; 2] {
     let field = Line::Field {
         label: tr!("Предел:"),
         field: Field::Limit(limit),
-        value: if limit == Limit::Reserve {
+        value: if matches!(limit, Limit::Reserve | Limit::Spirit) {
             money(value)
         } else {
             num(value, 2).short().to_string()

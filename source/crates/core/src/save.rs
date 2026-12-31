@@ -3,7 +3,8 @@
 
 use crate::affairs::{Affairs, Campaign};
 use crate::command::Location;
-use crate::managers::{self, Managers};
+use crate::managers::{self, Managers, OldManagers};
+use crate::spirit::Spirit;
 use crate::{Company, Country, Game};
 use di_lang::{Key, Phrase, phrase};
 use std::fs::{self, File};
@@ -20,7 +21,9 @@ const MAGIC: &[u8; 4] = b"DIWS";
 /// 7: вместо этого — [`Managers`] каждой компании. Так пишутся только партии, где менеджеров нанимали
 /// или меняли их пределы.
 /// 8: тексты игры — ключ и данные вместо готовых русских слов; [`Managers`] есть всегда.
-pub const VERSION: u32 = 8;
+/// 9: у [`Managers`] новый предел; в конце — [`Rivalry`]: скупки, поглощённые и разорившиеся компании,
+/// победа, за ним — рабочий дух каждого здания по компаниям.
+pub const VERSION: u32 = 9;
 const OLD: u32 = 2;
 const HEADER: usize = 12;
 
@@ -79,6 +82,9 @@ fn encode(game: &Game) -> io::Result<Vec<u8>> {
     let mut data = postcard::to_allocvec(&(game, tail, players)).map_err(Error::other)?;
     let managers: Vec<_> = world.companies.iter().map(|c| &c.managers).collect();
     data.extend(postcard::to_allocvec(&managers).map_err(Error::other)?);
+    data.extend(postcard::to_allocvec(&world.rivalry).map_err(Error::other)?);
+    let spirits: Vec<_> = world.companies.iter().map(Company::spirits).collect();
+    data.extend(postcard::to_allocvec(&spirits).map_err(Error::other)?);
     let mut out = Vec::with_capacity(HEADER + data.len());
     out.extend_from_slice(MAGIC);
     out.extend_from_slice(&VERSION.to_le_bytes());
@@ -158,6 +164,10 @@ fn decode(bytes: &[u8]) -> io::Result<Game> {
             let same = hired.len() == world.companies.len();
             let all = hired.into_iter().zip(&world.companies).map(old);
             managers = if same { all.collect() } else { Vec::new() };
+        } else if version < 9 {
+            let old: Vec<OldManagers>;
+            (old, rest) = postcard::take_from_bytes(rest).map_err(unreadable)?;
+            managers = old.into_iter().map(Managers::from).collect();
         } else {
             (managers, rest) = postcard::take_from_bytes(rest).map_err(unreadable)?;
         }
@@ -166,6 +176,28 @@ fn decode(bytes: &[u8]) -> io::Result<Game> {
         }
         for (company, managers) in world.companies.iter_mut().zip(managers) {
             company.managers = managers;
+        }
+    }
+    if version > 8 {
+        let world = &mut game.world;
+        (world.rivalry, rest) = postcard::take_from_bytes(rest).map_err(unreadable)?;
+        for fate in &world.rivalry.fates {
+            let company = world.companies.get_mut(fate.company.index());
+            company
+                .ok_or_else(|| invalid(Key("Нет закрытой компании")))?
+                .away = true;
+        }
+        let spirits: Vec<Vec<Spirit>>;
+        (spirits, rest) = postcard::take_from_bytes(rest).map_err(unreadable)?;
+        let companies = &mut game.world.companies;
+        let same = spirits.len() == companies.len();
+        if !same
+            || !companies
+                .iter_mut()
+                .zip(spirits)
+                .all(|(c, s)| c.set_spirits(s))
+        {
+            return Err(invalid(Key("Рабочий дух записан не для всех зданий")));
         }
     }
     if !rest.is_empty() {
@@ -199,6 +231,8 @@ pub(crate) fn validate(game: &Game, country: &Country) -> io::Result<()> {
         && w.cities.list.len() == country.cities.len()
         && w.firms.matches_country(country)
         && w.affairs_valid(country)
+        && w.rivalry.valid(w)
+        && players.iter().all(|&p| !w.rivalry.closed(p))
         && game
             .viewing
             .is_none_or(|id| id.index() < country.cities.len())
@@ -211,6 +245,7 @@ pub(crate) fn validate(game: &Game, country: &Country) -> io::Result<()> {
                     b.id.0 < c.next_building
                         && country.city_of(b.plot).is_some()
                         && b.style < b.kind.style_count()
+                        && b.spirit.valid()
                 })
                 && c.portfolio
                     .shares
@@ -242,7 +277,7 @@ fn placed(location: Location, company: &crate::Company, country: &Country) -> bo
     }
 }
 
-fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let tmp = path.with_added_extension("tmp");
     let mut file = File::create(&tmp)?;
     file.write_all(bytes)?;

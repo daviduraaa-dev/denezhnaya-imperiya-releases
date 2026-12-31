@@ -5,8 +5,8 @@
 1 ICON "icon.ico"
 
 1 VERSIONINFO
-FILEVERSION 0,4,0,0
-PRODUCTVERSION 0,4,0,0
+FILEVERSION 0,5,0,0
+PRODUCTVERSION 0,5,0,0
 FILETYPE VFT_APP
 BEGIN
     BLOCK "StringFileInfo"
@@ -15,8 +15,8 @@ BEGIN
         BEGIN
             VALUE "FileDescription", "Денежная империя"
             VALUE "ProductName", "Денежная империя"
-            VALUE "FileVersion", "0.4.0"
-            VALUE "ProductVersion", "0.4.0"
+            VALUE "FileVersion", "0.5.0"
+            VALUE "ProductVersion", "0.5.0"
         END
     END
     BLOCK "VarFileInfo"

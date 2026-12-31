@@ -2,7 +2,7 @@
 //!
 //! Перевод: все строки этого файла — ключи.
 
-use super::{industries as i, services as s};
+use super::{industries as i, services as s, staff};
 use crate::products::Industry;
 use di_lang::Key;
 
@@ -16,19 +16,26 @@ pub struct EventDef {
 
 /// С такой переменой репутации ивент уже крупный.
 const MAJOR: f64 = 10.0;
+/// С такой переменой рабочего духа — тоже.
+const MAJOR_SPIRIT: f64 = 15.0;
 
 impl EventDef {
-    /// Крупный ивент: хоть один исход меняет репутацию на [`MAJOR`] и больше.
+    /// Крупный ивент: хоть один исход меняет репутацию на [`MAJOR`] и больше или рабочий дух на
+    /// [`MAJOR_SPIRIT`].
     pub fn major(&self) -> bool {
         let outcomes = self.choices.iter().flat_map(|c| [&c.good, &c.bad]);
-        outcomes.into_iter().any(|o| o.reputation.abs() >= MAJOR)
+        outcomes
+            .into_iter()
+            .any(|o| o.reputation.abs() >= MAJOR || o.spirit.abs() >= MAJOR_SPIRIT)
     }
 
     /// Лучший из подходящих ответов, если всё сложится удачно: сначала те, после которых компании
     /// лучше, чем было, среди них — самый выгодный. `room` — сколько репутации не хватает до полной:
     /// больше компания не получит.
     pub(super) fn best(&self, room: f64, fits: impl Fn(&Choice) -> bool) -> Option<u8> {
-        let gain = |c: &Choice| c.good.reputation.min(room) + c.good.money + c.good.brand;
+        let gain = |c: &Choice| {
+            c.good.reputation.min(room) + c.good.money + c.good.brand + c.good.spirit * SPIRIT_WORTH
+        };
         let score = |c: &Choice| (gain(c) > 0.0, gain(c) - c.cost);
         let ready = (0..).zip(self.choices).filter(|(_, c)| fits(c));
         ready
@@ -40,7 +47,11 @@ impl EventDef {
     }
 }
 
-/// Ответ на ивент. Деньги везде — в процентах среднего месячного оборота.
+/// Сколько процентов месячных зарплат стоит очко рабочего духа.
+const SPIRIT_WORTH: f64 = 5.0;
+
+/// Ответ на ивент. Деньги везде — в процентах среднего месячного оборота, а у
+/// ивентов о сотрудниках — месячных зарплат предприятия.
 #[derive(Debug)]
 pub struct Choice {
     pub label: Key,
@@ -60,6 +71,8 @@ pub struct Outcome {
     pub money: f64,
     /// Прибавка известности товаров.
     pub brand: f64,
+    /// Перемена рабочего духа предприятия; бывает только у ивентов о сотрудниках.
+    pub spirit: f64,
 }
 
 impl Choice {
@@ -126,6 +139,7 @@ pub(super) const fn out(reputation: f64, text: &'static str) -> Outcome {
         reputation,
         money: 0.0,
         brand: 0.0,
+        spirit: 0.0,
     }
 }
 
@@ -137,6 +151,11 @@ impl Outcome {
 
     pub(super) const fn brand(mut self, points: f64) -> Self {
         self.brand = points;
+        self
+    }
+
+    pub(super) const fn spirit(mut self, points: f64) -> Self {
+        self.spirit = points;
         self
     }
 }
@@ -175,6 +194,8 @@ keyed_table! {
         Banks = "banks" => sector("Банки", 0.07, s::BANKS),
         Property = "property" => sector("Недвижимость", 0.06, s::PROPERTY),
         General = "general" => sector("Компания", super::PUBLIC_CHANCE, s::GENERAL),
+        // сами эти ивенты не случаются: их присылает [`crate::spirit`]
+        Staff = "staff" => sector("Сотрудники", 0.0, staff::STAFF),
     }
 }
 
