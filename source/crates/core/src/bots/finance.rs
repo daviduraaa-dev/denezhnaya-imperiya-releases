@@ -1,12 +1,13 @@
 //! Деньги ботов: стадии, биржа, банки, дивиденды и поглощения.
 //!
-//! Всё — обычными командами, с теми же проверками, что у игрока. Сила меняет качество: сильный
-//! сравнивает доходность, следит за ценой и защищается, слабый платит лишнее, занимает не вовремя и
-//! чаще сдаётся. Тактика меняет смелость: сколько акций продать, сколько занять, сколько отложить.
+//! Всё — обычными командами, с теми же проверками, что у игрока. Решения у всех ботов одинаково
+//! хорошие, а сила меняет только их частоту. У сильного свой вкус: откуда брать деньги, когда
+//! становиться АО и кого скупать. Тактика меняет смелость: сколько акций продать, сколько занять,
+//! сколько отложить.
 
 use std::collections::BTreeMap;
 
-use super::{Bot, MAX_BUILDINGS, Strength, Tactic};
+use super::{Bot, GOOD, MAX_BUILDINGS, Matter, SMALL, Tactic};
 use crate::company::{Company, CompanyId};
 use crate::country::Country;
 use crate::economy::{Purpose, World};
@@ -18,8 +19,8 @@ use crate::rivalry::{BLOCK, YEAR};
 use crate::rounding::round2;
 use crate::{Command, CompanyStage, command::Finance};
 
-/// Акция в продаже: цена, количество и продавец.
-type Ask = (f64, u32, CompanyId);
+/// Акция в продаже: цена, количество и продавец; `None` — запас биржи.
+type Ask = (f64, u32, Option<CompanyId>);
 
 /// Биржа на день, общая для всех ботов.
 pub(super) struct Floor {
@@ -39,7 +40,9 @@ impl Floor {
         for (id, c) in ids.clone().zip(&world.companies) {
             for o in &c.portfolio.orders {
                 if let (Stock::Public(of), Side::Sell) = (o.stock, o.side) {
-                    asks.entry(of).or_default().push((o.price, o.count, id));
+                    asks.entry(of)
+                        .or_default()
+                        .push((o.price, o.count, Some(id)));
                 }
             }
             if let Some(issue) = c.portfolio.issue.filter(|_| !c.away) {
@@ -47,6 +50,14 @@ impl Floor {
                 if left >= 1000.0 {
                     bonds.push((id, left, issue.coupon));
                 }
+            }
+        }
+        // у корпорации, ставшей компанией, часть акций осталась у биржи; мелочь меньше 100 не берут
+        for (&stock, listing) in &world.exchange.listings {
+            if let (Stock::Public(of), 100..) = (stock, listing.inventory) {
+                let price = (listing.ask(false) * 100.0).ceil() / 100.0;
+                let list = asks.entry(of).or_default();
+                list.push((price, listing.inventory, None));
             }
         }
         for list in asks.values_mut() {
@@ -80,19 +91,40 @@ fn float(tactic: Tactic) -> u32 {
 
 /// Компанию моложе боты не скупают.
 const YOUNG: u32 = 2 * YEAR;
+/// Сколько акций бот просит за раз, когда пакет для скупки уже есть.
+const STEP: u32 = 50_000;
+/// Чужой пакет, при котором бот перестаёт продавать свои акции.
+const ALARM: u32 = 150_000;
 /// Перерыв между поглощениями одного бота.
 const DIGEST: u32 = 3 * YEAR;
 
-/// Платёж в месяц на доллар кредита на пять лет, с запасом.
-const MONTHLY: f64 = 0.024;
+/// Прибыль в месяц, при которой доллар кредита на пять лет не опасен: два платежа.
+const MONTHLY: f64 = 0.048;
 
-/// Во сколько раз дороже наименьшей цены бот готов скупать, чтобы владелец не отбился.
-const MAX_RAISE: f64 = 2.6;
+/// Сколько своего капитала бот готов переплатить сверх стоимости чужой компании: победа дорога, но
+/// разориться ради неё нельзя. За последнего соперника отдают больше: дальше беречь деньги незачем.
+const OVERPAY: f64 = 0.6;
+const LAST_OVERPAY: f64 = 0.9;
+/// Запас сверх всего, что владелец соберёт на защиту: за 60 дней он ещё заработает.
+const SURE: f64 = 1.1;
 
-/// Прибыль компании за последний месяц.
+/// Прибыль компании за последний месяц, без вложений в рост.
 fn profit(company: &Company) -> f64 {
-    let month = company.months.last();
-    month.map_or(0.0, |m| m.turnover.revenue - m.turnover.cost)
+    let daily = company.journal.daily(MONTH as usize);
+    daily.unwrap_or_default() * f64::from(MONTH)
+}
+
+/// Бумаги и кредиты пересматриваются в среднем раз в столько решений.
+const REVIEW: f64 = 15.0;
+/// Капитал, при котором самый осторожный из сильных становится АО, в долях необходимого.
+const LATEST: f64 = 4.0;
+
+/// Откуда бот охотнее берёт деньги на рост.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    Banks,
+    Bonds,
+    Shares,
 }
 
 struct Desk<'a> {
@@ -133,22 +165,26 @@ pub(super) fn decide(
 impl Desk<'_> {
     fn think(&mut self) -> f64 {
         let next = self.me.stage.next();
-        if next.is_some_and(|s| self.worth() >= s.def().need) {
+        if next.is_some_and(|s| self.worth() >= s.def().need * self.patience(s)) {
             self.act(Finance::UpgradeStage);
         }
         self.answer_offers();
         if self.world.rivalry.against(self.bot.company).is_some() {
             return self.defend();
         }
+        let public = self.me.stage == CompanyStage::Public;
         if self.cash < 0.0 || self.me.credit.loans.iter().any(|l| l.missed > 0) {
             self.raise(self.me.debt() * 1.1);
-            return self.cash;
+            // в долг больше не дадут: остаются свои акции, а стройка ждёт расчёта с банком
+            if public {
+                self.tidy();
+                self.sell_shares();
+            }
+            return 0.0;
         }
-        let public = self.me.stage == CompanyStage::Public;
         // деньги копятся на скупку
         let saving = public && self.hunt();
-        // остальное — примерно раз в месяц
-        if self.rng.number() * f64::from(MONTH) < f64::from(self.bot.strength.interval()) {
+        if self.rng.number() * REVIEW < 1.0 {
             self.tidy();
             if public {
                 self.sell_shares();
@@ -156,7 +192,13 @@ impl Desk<'_> {
                 self.collect();
             }
             self.loans();
-            self.save();
+            if self.worth() >= SMALL {
+                self.save();
+            }
+        }
+        // маленькому делу деньги нужнее в работе
+        if self.worth() < SMALL {
+            self.gather(f64::MAX);
         }
         // строить уже некуда: улучшения подождут, деньги нужнее для скупок
         let full = public && self.me.buildings.len() >= MAX_BUILDINGS;
@@ -175,12 +217,28 @@ impl Desk<'_> {
         self.floor.worth[self.bot.company.index()]
     }
 
-    fn by_strength<T>(&self, weak: T, medium: T, strong: T) -> T {
-        match self.bot.strength {
-            Strength::Weak => weak,
-            Strength::Medium => medium,
-            Strength::Strong => strong,
+    fn taste(&self, matter: Matter) -> Option<f64> {
+        self.bot.taste(self.world.seed, matter)
+    }
+
+    /// Во сколько раз больше необходимого должен стать капитал. АО даёт дешёвые деньги, но и скупить
+    /// его можно, поэтому сильные выходят на биржу в разное время — но не позже первого года.
+    fn patience(&self, next: CompanyStage) -> f64 {
+        match self.taste(Matter::Public) {
+            Some(taste) if next == CompanyStage::Public && self.me.day < YEAR => {
+                1.0 + taste * (LATEST - 1.0)
+            }
+            _ => 1.0,
         }
+    }
+
+    fn source(&self) -> Option<Source> {
+        let taste = self.taste(Matter::Money)?;
+        Some(match (taste * 3.0) as u32 {
+            0 => Source::Banks,
+            1 => Source::Bonds,
+            _ => Source::Shares,
+        })
     }
 
     fn by_tactic<T>(&self, aggressive: T, moderate: T, passive: T) -> T {
@@ -206,12 +264,7 @@ impl Desk<'_> {
                 .portfolio
                 .held(Stock::Public(id));
             let big = held + offer.count >= BLOCK;
-            let fair = match (big, self.bot.strength) {
-                (_, Strength::Weak) => 0.95,
-                (false, _) => 1.05,
-                (true, Strength::Medium) => 1.25,
-                (true, Strength::Strong) => 1.6,
-            };
+            let fair = if big { 1.6 } else { 1.05 };
             let price = offer.amount / f64::from(offer.count.max(1));
             let yes = price >= value * fair && free >= CONTROL + offer.count;
             if yes {
@@ -222,8 +275,16 @@ impl Desk<'_> {
         }
     }
 
-    /// Собрать деньги, пока их меньше `need`: вклады, ОФЗ, чужие акции, затем кредит.
+    /// Собрать деньги, пока их меньше `need`: свои, затем кредит.
     fn raise(&mut self, need: f64) {
+        self.gather(need);
+        if self.cash < need {
+            self.borrow(need - self.cash, 60);
+        }
+    }
+
+    /// Вернуть на счёт вклады, ОФЗ и чужие акции, пока денег меньше `need`.
+    fn gather(&mut self, need: f64) {
         let me = self.me;
         for d in &me.credit.deposits {
             if self.cash >= need {
@@ -258,12 +319,9 @@ impl Desk<'_> {
                 self.cash += f64::from(n) * price;
             }
         }
-        if self.cash < need {
-            self.borrow(need - self.cash, 60);
-        }
     }
 
-    /// Занять до `amount` в лучшем для бота банке. Слабый идёт в первый попавшийся.
+    /// Занять до `amount` в лучшем для бота банке.
     fn borrow(&mut self, amount: f64, months: u32) {
         let id = self.bot.company;
         let banks = [
@@ -282,15 +340,11 @@ impl Desk<'_> {
         if open.is_empty() {
             return;
         }
-        if self.bot.strength == Strength::Weak {
-            self.rng.shuffle(&mut open);
-        } else {
-            // сначала те, кто даст нужное, среди них — самый дешёвый
-            open.sort_by(|a, b| {
-                let short = |x: &(Bank, f64, f64)| x.2 < amount;
-                short(a).cmp(&short(b)).then(a.1.total_cmp(&b.1))
-            });
-        }
+        // сначала те, кто даст нужное, среди них — самый дешёвый
+        open.sort_by(|a, b| {
+            let short = |x: &(Bank, f64, f64)| x.2 < amount;
+            short(a).cmp(&short(b)).then(a.1.total_cmp(&b.1))
+        });
         let (bank, _, limit) = open[0];
         let amount = amount.min(limit).floor();
         if amount >= 10_000.0 {
@@ -299,23 +353,10 @@ impl Desk<'_> {
         }
     }
 
-    /// Отбить скупку. Решение одно на всю скупку: бот не передумывает каждый день.
+    /// Отбить скупку: проигравший её выбывает из игры, поэтому бот защищается всегда.
     fn defend(&mut self) -> f64 {
-        let id = self.bot.company;
-        let Some(bid) = self.world.rivalry.against(id) else {
-            return self.cash;
-        };
-        let cost = self.world.repel_cost(id).unwrap_or(f64::MAX);
-        let part = u64::from(id.0) | 1 << 34;
-        let will = Purpose::Bots
-            .random(self.world.seed, bid.started, part)
-            .number();
-        let fights = will < self.by_strength(0.35, 0.7, 0.93)
-            && (self.bot.strength != Strength::Strong || bid.price < self.floor.value(id) * 3.0);
-        if !fights {
-            // слишком хорошая цена или растерянность: дела идут как обычно
-            return self.cash.max(0.0) * 0.5;
-        }
+        let cost = self.world.repel_cost(self.bot.company);
+        let cost = cost.unwrap_or(f64::MAX);
         self.raise(cost);
         if self.cash >= cost {
             self.act(Finance::Repel);
@@ -352,37 +393,34 @@ impl Desk<'_> {
             if held < BLOCK || self.world.check_bid(id, target).is_err() || self.spares(target) {
                 continue;
             }
-            // слабый переплачивает: за такую цену от него труднее отбиться, но и стоит она дороже
-            let extra = self.by_strength(1.4, 1.15, 1.03);
+            // за меньшую цену владелец отобьётся: деньги два месяца пролежат зря
             let least = self.world.least_bid(target);
-            let need = f64::from(SHARES - held) * least;
-            let mut price = least * self.rng.range(1.0, extra);
-            if !self.is_weak() {
-                // у владельца есть деньги на выкуп: назвать цену, при которой их не хватит
-                let owner = &self.world.companies[target.index()];
-                let saved: f64 = owner.credit.deposits.iter().map(|d| d.paid_in).sum();
-                let mut most = MAX_RAISE;
-                let mut funds = owner.cash.max(0.0) + saved;
-                // человек смотрит и на то, сколько владельцу даст банк
-                if !self.world.is_bot(id) {
-                    most = 5.0;
-                    funds += self.floor.worth(target).max(0.0) * 0.8;
-                }
-                price = price.max((funds * 1.3 / f64::from(held)).min(least * most));
+            let price = self.sure_price(target, held).max(least);
+            let price = (price * 100.0).ceil() / 100.0;
+            let need = f64::from(SHARES - held) * price;
+            let prey = &self.world.companies[target.index()];
+            let extra = need + self.vanishing(target) - self.floor.worth(target);
+            let most = if self.last_rival() {
+                LAST_OVERPAY
+            } else {
+                OVERPAY
+            };
+            if extra > self.worth() * most {
+                continue;
             }
-            let price = price.min(self.cash / f64::from(SHARES - held));
-            if price >= least {
-                let price = (price * 100.0).floor() / 100.0;
-                self.act(Finance::Bid(target, price.max(least)));
-                self.cash -= f64::from(SHARES - held) * price;
+            if self.cash >= need {
+                self.act(Finance::Bid(target, price));
+                self.cash -= need;
                 return false;
             }
             // остальное — вклады, бумаги и кредит, который вернёт прибыль обеих компаний
-            let own = self.liquid();
+            let own = self.liquid(id, self.cash);
             let debt = (need - own).max(0.0);
-            let income = self.profit() + profit(&self.world.companies[target.index()]) * 0.8;
-            let safe = self.bot.strength != Strength::Strong || debt * MONTHLY <= income;
-            let reach = own + self.credit() * self.by_tactic(0.9, 0.6, 0.3);
+            // вклады и ОФЗ уйдут на скупку и больше ничего не принесут
+            let interest = (own - self.cash).max(0.0) * self.me.credit.key / 12.0;
+            let income = self.profit() - interest + profit(prey) * 0.8;
+            let safe = debt * MONTHLY <= income;
+            let reach = own + self.credit(id) * self.by_tactic(0.9, 0.6, 0.3);
             if need <= reach && safe {
                 self.raise(need * 1.02);
                 return true;
@@ -394,16 +432,39 @@ impl Desk<'_> {
         false
     }
 
-    /// Сколько сейчас даст самый щедрый банк.
-    fn credit(&self) -> f64 {
+    /// Что исчезнет при слиянии с `target`: пакеты акций друг друга по ценам биржи, как в капитале, и
+    /// деньги за его облигации — их возвращать покупателю.
+    fn vanishing(&self, target: CompanyId) -> f64 {
+        let pack = |of: CompanyId, holder: CompanyId| {
+            let stock = Stock::Public(of);
+            let price = self.world.exchange.listings[&stock].price;
+            f64::from(self.world.companies[holder.index()].portfolio.held(stock)) * price
+        };
+        let id = self.bot.company;
+        pack(target, id) + pack(id, target) + self.world.bonds_sold(target)
+    }
+
+    /// Цена, по которой у владельца не хватит денег выкупить пакет `held`, даже если он распродаст
+    /// бумаги и займёт в банке.
+    fn sure_price(&self, target: CompanyId, held: u32) -> f64 {
+        let cash = self.world.companies[target.index()].cash.max(0.0);
+        let means = self.liquid(target, cash) + self.credit(target);
+        means * SURE / f64::from(held.max(1))
+    }
+
+    /// Сколько сейчас даст компании самый щедрый банк.
+    fn credit(&self, id: CompanyId) -> f64 {
         let banks = [National::Industry, National::Trade, National::Express];
         let terms = banks.map(|b| {
-            let terms = self
-                .world
-                .bank_terms(self.country, self.bot.company, Bank::National(b));
+            let terms = self.world.bank_terms(self.country, id, Bank::National(b));
             terms.map_or(0.0, |t| if t.no_loan.is_none() { t.limit } else { 0.0 })
         });
         terms.into_iter().fold(0.0, f64::max)
+    }
+
+    /// Остался ли в партии, кроме самого бота, только один соперник.
+    fn last_rival(&self) -> bool {
+        self.world.companies.iter().filter(|c| !c.away).count() == 2
     }
 
     /// Молодые компании боты не скупают. За игрока в прогонах этих двух ограничений нет.
@@ -420,14 +481,13 @@ impl Desk<'_> {
     }
 
     /// Деньги, вклады, ОФЗ и акции корпораций.
-    fn liquid(&self) -> f64 {
-        let me = self.me;
+    fn liquid(&self, id: CompanyId, cash: f64) -> f64 {
+        let me = &self.world.companies[id.index()];
         let npc = |(s, n): (&Stock, &u32)| match s {
             Stock::Npc(_) => self.world.exchange.listings[s].value * f64::from(*n),
             Stock::Public(_) => 0.0,
         };
-        self.cash
-            + me.credit.deposits.iter().map(|d| d.paid_in).sum::<f64>()
+        cash + me.credit.deposits.iter().map(|d| d.paid_in).sum::<f64>()
             + me.portfolio.ofz.iter().map(|b| b.amount).sum::<f64>()
             + me.portfolio.shares.iter().map(npc).sum::<f64>()
     }
@@ -459,15 +519,17 @@ impl Desk<'_> {
             .filter(|&(i, _)| i != id.index())
             .map(|(_, c)| c.portfolio.held(own))
             .max();
-        let alarm = self.by_strength(u32::MAX, 200_000, 150_000);
         let sold = SHARES - self.me.portfolio.held(own).min(SHARES);
-        let left = float(self.bot.tactic).saturating_sub(sold);
-        if largest.unwrap_or(0) >= alarm || left == 0 {
+        let most = match self.source() {
+            Some(Source::Shares) => SHARES - CONTROL,
+            _ => float(self.bot.tactic),
+        };
+        let left = most.saturating_sub(sold);
+        if largest.unwrap_or(0) >= ALARM || left == 0 {
             return;
         }
         let count = left.min(self.rng.integer(8, 15) as u32 * 10_000);
-        // слабый продаёт себя дёшево
-        let price = self.floor.value(id) * self.by_strength(0.8, 0.93, 0.985);
+        let price = self.floor.value(id) * 0.985;
         let price = (price * 100.0).floor().max(1.0) / 100.0;
         self.act(Finance::Ipo(count, price));
     }
@@ -475,12 +537,16 @@ impl Desk<'_> {
     /// Выпуск облигаций: деньги на рост дешевле, чем в банке.
     fn issue(&mut self) {
         let p = &self.me.portfolio;
-        let wants = self.rng.number() < self.by_tactic(0.2, 0.1, 0.03);
+        let chance = match self.source() {
+            Some(Source::Bonds) => 0.6,
+            _ => self.by_tactic(0.2, 0.1, 0.03),
+        };
+        let wants = self.rng.number() < chance;
         if p.issue.is_some() || !wants || self.worth() < 20e6 || self.profit() <= 0.0 {
             return;
         }
         let amount = (self.worth() * 0.1).floor();
-        let coupon = self.me.credit.key + self.by_strength(0.06, 0.035, 0.025);
+        let coupon = self.me.credit.key + 0.025;
         self.act(Finance::Issue(amount, coupon.clamp(0.01, 0.3), 36));
     }
 
@@ -511,10 +577,10 @@ impl Desk<'_> {
         let Some(asks) = self.floor.asks.get(&goal) else {
             return;
         };
-        let limit = self.floor.value(goal) * self.by_strength(1.5, 1.25, 1.35);
+        let limit = self.floor.value(goal) * 1.35;
         let mut budget = self.cash.max(0.0) * self.by_tactic(0.6, 0.4, 0.25);
         for &(price, count, seller) in asks {
-            if price > limit || seller == id {
+            if price > limit || seller == Some(id) {
                 continue;
             }
             let n = f64::from(count).min((budget / price).floor()) as u32;
@@ -527,19 +593,26 @@ impl Desk<'_> {
         }
     }
 
-    /// Попросить у владельца недостающее до пакета, с которого начинается скупка: за это платят дорого.
+    /// Попросить у владельца недостающее до пакета, с которого начинается скупка, а потом и больше: чем
+    /// крупнее пакет, тем дороже владельцу отбиться. За это платят дорого.
     fn ask_for_block(&mut self, goal: CompanyId) {
+        // скупка уже идёт: эти деньги помогли бы владельцу отбиться
+        if self.world.rivalry.by(self.bot.company).is_some() {
+            return;
+        }
         let held = self.me.portfolio.held(Stock::Public(goal));
-        let missing = BLOCK.saturating_sub(held);
+        let missing = match BLOCK.saturating_sub(held) {
+            0 => STEP,
+            missing => missing,
+        };
         let owner = &self.world.companies[goal.index()].portfolio;
         let free = owner.available(Stock::Public(goal)).saturating_sub(CONTROL);
-        if missing == 0 || free < missing || self.rng.number() > 0.35 {
+        if free < missing || self.rng.number() > 0.35 {
             return;
         }
         // акция из доли берётся с округлением вниз
         let share = (f64::from(missing) + 0.5) / f64::from(SHARES);
-        let extra = self.by_strength(1.7, 1.3, 1.62);
-        let amount = (self.floor.value(goal) * extra * f64::from(missing)).ceil();
+        let amount = (self.floor.value(goal) * 1.62 * f64::from(missing)).ceil();
         if share >= 0.001 && amount <= self.cash * self.by_tactic(0.8, 0.6, 0.4) {
             self.act(Finance::Offer(goal, amount, share));
             self.cash -= amount;
@@ -547,7 +620,7 @@ impl Desk<'_> {
     }
 
     /// Какую компанию бот собирает: где пакет уже крупнее, иначе — посильную из тех, что продаются.
-    fn goal(&mut self, stakes: &[(CompanyId, u32)]) -> Option<CompanyId> {
+    fn goal(&self, stakes: &[(CompanyId, u32)]) -> Option<CompanyId> {
         let mine = self.worth();
         let day = self.world.cities.day;
         let able = |t: CompanyId| {
@@ -561,53 +634,46 @@ impl Desk<'_> {
         if let Some(&(t, _)) = stakes.iter().find(|&&(t, _)| able(t)) {
             return Some(t);
         }
-        let mut open: Vec<_> = self
-            .floor
-            .asks
-            .keys()
-            .copied()
-            .filter(|&t| able(t))
-            .collect();
-        if self.bot.strength == Strength::Strong {
-            // сильный берёт самую крупную из посильных
-            open.sort_by(|a, b| {
-                let worth = |t: &CompanyId| self.floor.worth[t.index()];
-                worth(b).total_cmp(&worth(a))
-            });
-            return open.first().copied();
-        }
-        (!open.is_empty()).then(|| *self.rng.pick(&open))
+        // самую крупную из посильных; сильный — любую из крупных, какая ему по душе
+        let worth = |t: CompanyId| self.floor.worth[t.index()];
+        let open = self.floor.asks.keys().copied().filter(|&t| able(t));
+        let best = open.clone().map(worth).fold(0.0, f64::max);
+        let liking = |t: CompanyId| {
+            let taste = self.taste(Matter::Target(t));
+            let good = worth(t) >= best * GOOD;
+            taste.map_or(worth(t), |taste| if good { taste } else { -1.0 })
+        };
+        open.max_by(|&a, &b| liking(a).total_cmp(&liking(b)))
     }
 
     /// Кредит на рост, когда дело прибыльно, и досрочное погашение, когда денег много.
     fn loans(&mut self) {
         let me = self.me;
         let worth = self.worth().max(0.0);
-        if self.bot.strength != Strength::Weak
-            && let Some(loan) = me
-                .credit
-                .loans
-                .iter()
-                .max_by(|a, b| a.rate.total_cmp(&b.rate))
+        if let Some(loan) = me
+            .credit
+            .loans
+            .iter()
+            .max_by(|a, b| a.rate.total_cmp(&b.rate))
             && self.cash > loan.balance * 4.0
         {
             self.act(Finance::Repay(loan.id, (loan.balance + loan.fee).ceil()));
             self.cash -= loan.balance + loan.fee;
             return;
         }
-        let busy = me.credit.loans.len() >= self.by_strength(4, 2, 3);
+        let busy = me.credit.loans.len() >= 3;
         if busy || me.buildings.is_empty() || me.buildings.len() >= MAX_BUILDINGS {
             return;
         }
         let year = self.profit() * 12.0 / worth.max(1.0);
-        // слабый занимает, даже когда дело стоит на месте
-        let good = year > self.by_strength(-0.05, 0.05, me.credit.key + 0.06);
-        if !good || self.cash > worth * 0.25 {
+        if year <= me.credit.key + 0.06 || self.cash > worth * 0.25 {
             return;
         }
-        let room = worth * self.by_tactic(0.3, 0.15, 0.06);
-        let terms = LOAN_TERMS[self.by_strength(0, 1, 2)];
-        self.borrow(room, terms);
+        let share = match self.source() {
+            Some(Source::Banks) => 0.3,
+            _ => self.by_tactic(0.3, 0.15, 0.06),
+        };
+        self.borrow(worth * share, LOAN_TERMS[2]);
     }
 
     /// Свободные деньги: вклады, ОФЗ, облигации и акции корпораций.
@@ -629,23 +695,18 @@ impl Desk<'_> {
         let rated = |id: CompanyId| self.world.companies[id.index()].credit.rating >= 40.0;
         let bond = self.floor.bonds.iter().copied();
         let bond = bond
-            .filter(|&(id, _, _)| id != self.bot.company && (self.is_weak() || rated(id)))
+            .filter(|&(id, _, _)| id != self.bot.company && rated(id))
             .max_by(|a, b| a.2.total_cmp(&b.2));
-        let choice = match self.bot.strength {
-            // выгоднее всего: облигации компаний, потом ОФЗ и вклад; четверть — акции корпораций
-            Strength::Strong if self.rng.number() < 0.25 => 3,
-            Strength::Strong if bond.is_some_and(|b| b.2 > ofz_rate(key, 36)) => 2,
-            Strength::Strong if ofz => 1,
-            Strength::Strong => 0,
-            _ => self.rng.integer(0, 3),
+        // выгоднее всего: облигации компаний, потом ОФЗ и вклад; четверть — акции корпораций
+        let choice = match () {
+            _ if self.rng.number() < 0.25 => 3,
+            _ if bond.is_some_and(|b| b.2 > ofz_rate(key, 36)) => 2,
+            _ if ofz => 1,
+            _ => 0,
         };
         match choice {
             0 if deposits => {
-                let bank = if self.is_weak() {
-                    Bank::State
-                } else {
-                    Bank::National(National::Saver)
-                };
+                let bank = Bank::National(National::Saver);
                 self.act(Finance::Deposit(bank, amount, 12));
             }
             1 if ofz => self.act(Finance::BuyOfz(amount, 36)),
@@ -668,19 +729,10 @@ impl Desk<'_> {
                 if n == 0 {
                     return;
                 }
-                // смелый и неопытный покупает в долг: на падении это и губит
-                if self.is_weak() && self.bot.tactic == Tactic::Aggressive {
-                    self.act(Finance::MarginBuy(stock, n, price));
-                    return;
-                }
                 self.act(Finance::Order(stock, Side::Buy, n, price));
             }
             _ => return,
         }
         self.cash -= amount;
-    }
-
-    fn is_weak(&self) -> bool {
-        self.bot.strength == Strength::Weak
     }
 }

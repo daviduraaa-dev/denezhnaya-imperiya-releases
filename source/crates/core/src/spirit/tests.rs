@@ -440,7 +440,7 @@ fn threads_and_saves_do_not_change_the_spirit() {
 }
 
 #[test]
-fn bots_care_according_to_their_strength() {
+fn bots_of_any_strength_care_in_time() {
     use crate::bots::{Bot, CITIES, Strength, Tactic, decide_all};
     let pool = TaskPoolBuilder::new().num_threads(2).build();
     let helps = |strength, value| {
@@ -457,10 +457,10 @@ fn bots_care_according_to_their_strength() {
         let mut deeds = plans[0].1.iter();
         deeds.any(|c| matches!(c, Command::Encourage(..)))
     };
-    // сильный не ждёт, пока люди начнут уходить, слабый не помогает вовсе
+    // сила — только скорость решений: никто не ждёт, пока люди начнут уходить
     let answers =
         |value| [Strength::Strong, Strength::Medium, Strength::Weak].map(|s| helps(s, value));
     assert_eq!(answers(60.0), [false, false, false]);
-    assert_eq!(answers(35.0), [true, false, false]);
-    assert_eq!(answers(20.0), [true, true, false]);
+    assert_eq!(answers(35.0), [true, true, true]);
+    assert_eq!(answers(20.0), [true, true, true]);
 }

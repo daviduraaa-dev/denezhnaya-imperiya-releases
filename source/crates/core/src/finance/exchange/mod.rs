@@ -62,6 +62,11 @@ impl Listing {
             traded: false,
         }
     }
+
+    /// По какой цене биржа продаёт акции из своего запаса.
+    pub(crate) fn ask(&self, npc: bool) -> f64 {
+        (if npc { self.value } else { self.price }) * (1.0 + orders::SPREAD)
+    }
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Default, Debug, PartialEq)]

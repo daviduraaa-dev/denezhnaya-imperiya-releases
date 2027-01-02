@@ -3,7 +3,7 @@
 use super::*;
 use di_lang::{Key, Phrase, money, phrase};
 
-const SPREAD: f64 = 0.01;
+pub(super) const SPREAD: f64 = 0.01;
 pub const MAX_ORDERS: usize = 20;
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -268,7 +268,7 @@ impl World {
         // скидка от цены до начала торгов, обычной покупки акций игроков биржей нет.
         let r = self.exchange.listings.get_mut(&stock).unwrap();
         let npc = matches!(stock, Stock::Npc(_));
-        let ask = if npc { r.value } else { r.price } * (1.0 + SPREAD);
+        let ask = r.ask(npc);
         let bid = if mode == Mode::Liquidate {
             r.price * FIRE
         } else {

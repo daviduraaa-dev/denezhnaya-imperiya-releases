@@ -15376,32 +15376,28 @@ msgid "Денежная империя · {title}"
 msgstr "Money Empire · {title}"
 
 #: docs/Что нового.txt
-msgid "Можно победить: поглощайте соперников, пока их не останется. После победы игра продолжается."
-msgstr "You can now win: take over rivals until none are left. The game goes on after victory."
+msgid "Все соперники играют на победу. Сила — это скорость: слабые решают реже всех, сильные чаще всех."
+msgstr "All rivals now play to win. Strength is speed: weak ones act least often, strong ones most often."
 
 #: docs/Что нового.txt
-msgid "Соперники выходят на биржу, скупают друг друга, разоряются и могут поглотить вашу компанию."
-msgstr "Rivals go public, buy each other out, go bankrupt and can take over your company."
+msgid "У каждого сильного соперника свой путь: отрасль, город и способ брать деньги."
+msgstr "Each strong rival follows its own path: industry, city and way of raising money."
 
 #: docs/Что нового.txt
-msgid "Рабочий дух: довольные сотрудники работают быстрее, недовольные уходят и бастуют."
-msgstr "Morale: happy employees work faster, unhappy ones quit and go on strike."
+msgid "Слабые и средние соперники растут быстрее и намного реже разоряются."
+msgstr "Weak and medium rivals grow faster and go bankrupt far less often."
 
 #: docs/Что нового.txt
-msgid "Название и логотип компании: выберите значок или загрузите свою картинку."
-msgstr "Company name and logo: pick an icon or upload your own picture."
+msgid "Скупка стала опаснее: соперник называет цену, от которой трудно отбиться."
+msgstr "Takeovers are more dangerous: rivals offer a price that is hard to fight off."
 
 #: docs/Что нового.txt
-msgid "Ненужную партию можно удалить: она попадёт в корзину Windows."
-msgstr "You can delete a game you no longer need: it goes to the Windows Recycle Bin."
+msgid "Исправлены ошибки, из-за которых последнего соперника иногда нельзя было поглотить."
+msgstr "Fixed bugs that sometimes made the last rival impossible to take over."
 
 #: docs/Что нового.txt
-msgid "Исправлена ошибка, из-за которой игра иногда закрывалась при выходе в меню."
-msgstr "Fixed a bug that sometimes closed the game when you returned to the menu."
-
-#: docs/Что нового.txt
-msgid "По сети у всех должна быть версия 0.5.0: с прежней она не соединится."
-msgstr "Multiplayer: everyone needs version 0.5.0, it cannot connect to older ones."
+msgid "По сети у всех должна быть версия 0.5.1: с прежней она не соединится."
+msgstr "Multiplayer: everyone needs version 0.5.1, it cannot connect to older ones."
 
 #. Вид здания на выбор при стройке: название
 #: assets/models/catalog.json

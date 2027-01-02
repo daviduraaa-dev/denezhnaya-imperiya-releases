@@ -1,7 +1,8 @@
 //! Дневник предприятий для сводок: что каждое здание заработало, потратило, сделало, купило и
 //! продало за каждый из последних [`DAYS`] дней.
 //!
-//! На экономику дневник не влияет и в партию не входит: он лежит рядом, в файле `slot-N.stats`.
+//! Расчёты экономики дневник не читают, по нему решают только боты: приносит ли дело прибыль.
+//! В партию он не входит: лежит рядом, в файле `slot-N.stats`.
 //! Без этого файла партия открывается как обычно, а сводки начинаются заново. Там же — дневные цены
 //! акций для графика биржи.
 
@@ -21,6 +22,10 @@ use crate::products::Product;
 
 /// Сколько дней хранится.
 pub const DAYS: usize = 90;
+
+/// До стольких зданий у бота хранятся и деньги каждого предприятия: маленькому делу важно знать, какое
+/// из них убыточно, а у большого такой дневник занял бы десятки мегабайт.
+const FEW: usize = 24;
 
 /// Деньги предприятия за день, $.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -99,8 +104,10 @@ impl Day {
 const ANY: BuildingId = BuildingId(0);
 
 impl Day {
-    fn shorten(&mut self) {
-        self.places.clear();
+    fn shorten(&mut self, places: bool) {
+        if !places {
+            self.places.clear();
+        }
         let mut goods = std::mem::take(&mut self.goods);
         goods.retain(|g| g.mined + g.made > 0.0);
         goods.sort_by_key(|g| g.product.index());
@@ -147,6 +154,41 @@ impl Journal {
             .filter(|g| g.building == building && g.product == product);
         let (n, paid) = goods.fold((0.0, 0.0), |(n, paid), g| (n + g.bought, paid + g.paid));
         (n > 0.0).then_some(paid / n)
+    }
+
+    /// Прибыль за день в среднем за последние `days` дней, без вложений в рост. `None` — записей меньше.
+    pub(crate) fn daily(&self, days: usize) -> Option<f64> {
+        let last = self.days.iter().rev().take(days);
+        let profit = |d: &Arc<Day>| d.turnover.revenue - d.turnover.cost + d.invested;
+        (self.days.len() >= days).then(|| last.map(profit).sum::<f64>() / days as f64)
+    }
+
+    /// Самые большие расходы одного дня из последних `days`, без вложений в рост.
+    pub(crate) fn dearest(&self, days: usize) -> f64 {
+        let last = self.days.iter().rev().take(days);
+        last.map(|d| d.turnover.cost - d.invested)
+            .fold(0.0, f64::max)
+    }
+
+    /// Есть ли в дневнике деньги предприятий: у большого бота их нет.
+    pub(crate) fn detailed(&self) -> bool {
+        self.days.back().is_some_and(|day| !day.places.is_empty())
+    }
+
+    /// То же, что [`Self::daily`], у одного здания, вместе с товаром, который оно отдало своим и взяло
+    /// у них. `None` — здание моложе `age` дней: оно ещё закупает первый товар и нанимает людей.
+    pub(crate) fn daily_at(&self, id: BuildingId, days: usize, age: usize) -> Option<f64> {
+        let place = |d: &Arc<Day>| {
+            let i = d.places.binary_search_by_key(&id, |p| p.building).ok()?;
+            Some(d.places[i])
+        };
+        place(self.days.iter().rev().nth(age)?)?;
+        let last = self.days.iter().rev().take(days).filter_map(place);
+        Some(
+            last.map(|p| p.revenue - p.cost + p.given - p.taken)
+                .sum::<f64>()
+                / days as f64,
+        )
     }
 
     fn close(&mut self, day: u32, turnover: Turnover, buildings: &[OwnedBuilding]) {
@@ -214,10 +256,11 @@ impl Company {
         }
     }
 
-    /// Конец дня. Подробности нужны только игроку: у бота (`brief`) остаётся выпуск по товарам.
+    /// Конец дня. Подробности нужны только игроку: у бота (`brief`) остаётся выпуск по товарам, а пока
+    /// дело маленькое — и деньги предприятий.
     pub(crate) fn close_journal(&mut self, brief: bool) {
         if brief {
-            self.journal.today.shorten();
+            self.journal.today.shorten(self.buildings.len() <= FEW);
         }
         self.journal.close(self.day, self.turnover, &self.buildings);
     }

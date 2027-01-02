@@ -14,7 +14,6 @@ mod staff;
 use di_lang::{Key, phrase};
 use serde::{Deserialize, Serialize};
 
-use crate::bots::Strength;
 use crate::buildings::{Building, CompanyStage, Property};
 use crate::company::{Company, CompanyId, OwnedBuilding};
 use crate::country::{CityId, Country};
@@ -407,21 +406,19 @@ impl World {
         let _ = self.resolve(id, open, choice, By::Chance);
     }
 
-    /// Бот отвечает на ивент сотрудников сразу: сильный — самым выгодным, остальные — как придётся.
+    /// Бот отвечает на ивент сотрудников сразу и самым выгодным: на это время не нужно.
     pub(crate) fn answer_for_bot(&mut self, id: CompanyId, open: u32) {
-        let Ok(bot) = self.bots.binary_search_by_key(&id, |b| b.company) else {
+        if !self.is_bot(id) {
             return;
-        };
+        }
         let company = &self.companies[id.index()];
         let event = company.affairs.open.iter().find(|o| o.id == open).copied();
-        let best = event
-            .filter(|_| self.bots[bot].strength == Strength::Strong)
-            .and_then(|o| {
-                let room = MAX_REPUTATION - company.affairs.reputation;
-                o.event.def().best(room, |c| {
-                    c.sure() && o.share(c.cost) <= company.cash.max(0.0)
-                })
-            });
+        let best = event.and_then(|o| {
+            let room = MAX_REPUTATION - company.affairs.reputation;
+            o.event.def().best(room, |c| {
+                c.sure() && o.share(c.cost) <= company.cash.max(0.0)
+            })
+        });
         if let Some(choice) = best {
             // выбор взят из каталога, отказа не бывает
             let _ = self.resolve(id, open, choice, By::Chance);

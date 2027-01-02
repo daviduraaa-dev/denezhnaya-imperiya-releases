@@ -15376,32 +15376,28 @@ msgid "Денежная империя · {title}"
 msgstr "Empire financier · {title}"
 
 #: docs/Что нового.txt
-msgid "Можно победить: поглощайте соперников, пока их не останется. После победы игра продолжается."
-msgstr "La victoire est possible : absorbez vos rivaux jusqu’au dernier. La partie continue ensuite."
+msgid "Все соперники играют на победу. Сила — это скорость: слабые решают реже всех, сильные чаще всех."
+msgstr "Tous les rivaux jouent pour gagner. La force, c'est la vitesse : les forts décident plus souvent."
 
 #: docs/Что нового.txt
-msgid "Соперники выходят на биржу, скупают друг друга, разоряются и могут поглотить вашу компанию."
-msgstr "Les rivaux entrent en bourse, s’absorbent, font faillite et peuvent absorber votre entreprise."
+msgid "У каждого сильного соперника свой путь: отрасль, город и способ брать деньги."
+msgstr "Chaque rival fort suit sa propre voie : secteur, ville et façon de trouver de l'argent."
 
 #: docs/Что нового.txt
-msgid "Рабочий дух: довольные сотрудники работают быстрее, недовольные уходят и бастуют."
-msgstr "Moral : les employés satisfaits travaillent plus vite, les mécontents partent et font grève."
+msgid "Слабые и средние соперники растут быстрее и намного реже разоряются."
+msgstr "Les rivaux faibles et moyens grandissent plus vite et font bien moins souvent faillite."
 
 #: docs/Что нового.txt
-msgid "Название и логотип компании: выберите значок или загрузите свою картинку."
-msgstr "Nom et logo de l’entreprise : choisissez une icône ou importez votre image."
+msgid "Скупка стала опаснее: соперник называет цену, от которой трудно отбиться."
+msgstr "Les rachats sont plus dangereux : le rival propose un prix difficile à contrer."
 
 #: docs/Что нового.txt
-msgid "Ненужную партию можно удалить: она попадёт в корзину Windows."
-msgstr "Une partie inutile peut être supprimée : elle ira dans la Corbeille de Windows."
+msgid "Исправлены ошибки, из-за которых последнего соперника иногда нельзя было поглотить."
+msgstr "Correction d'erreurs qui rendaient parfois le dernier rival impossible à racheter."
 
 #: docs/Что нового.txt
-msgid "Исправлена ошибка, из-за которой игра иногда закрывалась при выходе в меню."
-msgstr "Correction : le jeu se fermait parfois au retour au menu."
-
-#: docs/Что нового.txt
-msgid "По сети у всех должна быть версия 0.5.0: с прежней она не соединится."
-msgstr "En réseau, tout le monde doit avoir la version 0.5.0 : elle ne se connecte pas aux anciennes."
+msgid "По сети у всех должна быть версия 0.5.1: с прежней она не соединится."
+msgstr "En réseau, tout le monde doit avoir la version 0.5.1 : elle ne se connecte pas aux anciennes."
 
 #. Вид здания на выбор при стройке: название
 #: assets/models/catalog.json

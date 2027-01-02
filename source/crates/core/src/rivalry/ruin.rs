@@ -197,6 +197,9 @@ impl World {
             let worth = w.net_worth(id);
             let year = c.months.iter().rev().take(12);
             let year: f64 = year.map(|m| m.turnover.revenue - m.turnover.cost).sum();
+            // стройка — не убыток: кто вкладывает всю прибыль, тот растёт
+            let pace = c.journal.daily(crate::journal::DAYS).unwrap_or_default();
+            let year = year.max(pace * f64::from(super::YEAR));
             // у каждого свой срок: иначе все неудачники закроются в один день
             let patience = PATIENCE + id.0 % 12 * 2 * crate::finance::MONTH;
             // капитала на АО хватает — станет им в ближайшие дни; так бывает в партиях прежних версий

@@ -1,4 +1,5 @@
-//! Справочник ботов: сколько шаблон приносит за 180 дней в каждом из городов ботов.
+//! Справочник ботов: сколько шаблон приносит за 180 дней в каждом из городов ботов и сколько денег
+//! нужно иметь после постройки, чтобы он не встал без сырья и товара.
 //! Перегенерация: `cargo run --release -p di_core --example bot_knowledge > crates/core/src/bots/knowledge.rs`,
 //! затем `cargo fmt`.
 //!
@@ -15,8 +16,8 @@ use std::time::Duration;
 const DAYS: u32 = 180;
 const PLOTS: usize = 2;
 
-/// Прибыль и стоимость постройки, тысячи $, или `None`: шаблону в городе нет места.
-fn probe(country: &Country, key: &str, city: di_core::CityId) -> Option<(f64, f64)> {
+/// Прибыль, стоимость постройки и оборотные деньги, тысячи $, или `None`: шаблону в городе нет места.
+fn probe(country: &Country, key: &str, city: di_core::CityId) -> Option<[f64; 3]> {
     let pool = TaskPoolBuilder::new().num_threads(1).build();
     let c = country.city(city);
     let mut runs = Vec::new();
@@ -40,16 +41,17 @@ fn probe(country: &Country, key: &str, city: di_core::CityId) -> Option<(f64, f6
         }
         let Some(cost) = cost else { break };
         let start = game.world.net_worth(CompanyId(0));
+        let cash = game.world.companies[0].cash;
+        let mut low = cash;
         for _ in 0..DAYS {
             game.run_day(country, &pool);
+            low = low.min(game.world.companies[0].cash);
         }
-        runs.push((game.world.net_worth(CompanyId(0)) - start, cost));
+        let profit = game.world.net_worth(CompanyId(0)) - start;
+        runs.push([profit, cost, cash - low]);
     }
     let n = runs.len() as f64;
-    (n > 0.0).then(|| {
-        let sum = runs.iter().fold((0.0, 0.0), |a, r| (a.0 + r.0, a.1 + r.1));
-        (sum.0 / n / 1e3, sum.1 / n / 1e3)
-    })
+    (n > 0.0).then(|| [0, 1, 2].map(|i| runs.iter().map(|r| r[i]).sum::<f64>() / n / 1e3))
 }
 
 fn main() {
@@ -81,19 +83,22 @@ fn main() {
     });
     rows.sort_by_key(|r| r.0);
     println!(
-        "//! Создано `examples/bot_knowledge.rs`: прибыль шаблона за {DAYS} дней и цена постройки,"
+        "//! Создано `examples/bot_knowledge.rs`: прибыль шаблона за {DAYS} дней, цена постройки и сколько"
     );
-    println!("//! тысячи $, в городах [`super::CITIES`]. `None` — шаблону в городе нет места.");
+    println!(
+        "//! денег уйдёт на товар и зарплату, прежде чем он начнёт кормить себя. Тысячи $, в городах"
+    );
+    println!("//! [`super::CITIES`]. `None` — шаблону в городе нет места.");
     println!();
-    println!("/// Шаблон и по городам: (прибыль, цена постройки).");
-    println!("pub(super) type Row = (&'static str, [Option<(i32, i32)>; 4]);");
+    println!("/// Шаблон и по городам: (прибыль, цена постройки, оборотные деньги).");
+    println!("pub(super) type Row = (&'static str, [Option<(i32, i32, i32)>; 4]);");
     println!();
     println!("pub(super) static KNOWLEDGE: &[Row] = &[");
     for (i, cells) in rows {
         let cells: Vec<_> = cells
             .iter()
             .map(|c| match c {
-                Some((p, c)) => format!("Some(({}, {}))", p.round() as i32, c.round() as i32),
+                Some([p, c, n]) => format!("Some(({p:.0}, {c:.0}, {n:.0}))"),
                 None => "None".into(),
             })
             .collect();

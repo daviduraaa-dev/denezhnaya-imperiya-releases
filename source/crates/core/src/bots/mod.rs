@@ -1,14 +1,15 @@
 //! Боты-конкуренты: обычные компании, которые играют теми же командами, что и игрок.
 //!
-//! Решения принимаются не каждый день: сильный бот думает раз в 2 дня, средний — в 4, слабый — в 8,
-//! и боты распределены по дням так, чтобы думали не все сразу. Решения считаются одновременно
+//! Все боты играют на победу и решают одинаково хорошо: берут выгодное по справочнику [`knowledge`]
+//! с учётом конкурентов, следят за ценами, людьми и запасом, выходят в АО, скупают других и
+//! защищаются. Сила — только скорость ([`Strength`]): как часто бот думает и сколько успевает за раз.
+//! Сильный вдобавок непредсказуем: у каждого свой вкус ([`Bot::taste`]), и из одинаково разумных путей
+//! он выбирает свой. Тактика — сколько денег бот готов пустить в рост за одно решение.
+//!
+//! Боты распределены по дням так, чтобы думали не все сразу. Решения считаются одновременно
 //! для всех ботов этого дня: каждый читает общий мир и пишет только свой список команд, со своим
 //! генератором от (зерно мира, день, номер компании). Затем команды проходят обычные проверки
 //! [`Game`] по порядку номеров компаний, поэтому итог не зависит от числа потоков.
-//!
-//! Сила — качество решений: сильный выбирает самое выгодное по справочнику [`knowledge`] с учётом
-//! конкурентов и следит за ценами, зарплатами и улучшениями; слабый выбирает почти наугад и ничего
-//! не пересматривает. Тактика — сколько денег бот готов пустить в рост за одно решение.
 //!
 //! Перевод: все строки этого файла — ключи.
 
@@ -43,6 +44,17 @@ const SMALL: f64 = 3e6;
 const SMALL_SHARE: f64 = 0.6;
 const LAST: (f64, f64) = (150e3, 0.9);
 
+/// Вариант не хуже этой доли лучшего — хороший, на остальные денег не тратят.
+const GOOD: f64 = 0.5;
+/// Прибыль за полгода на доллар вложений, выше которой разницы уже нет: дело окупится за месяц.
+const QUICK: f64 = 6.0;
+/// Насколько вкус сильного бота к отрасли и к городу меняет оценку хорошего варианта.
+const TRADE_TASTE: f64 = 0.5;
+const CITY_TASTE: f64 = 0.3;
+/// Наименьшая отдача постройки за полгода, на доллар цены: хуже никто не строит.
+const LEAST: f64 = 0.05;
+
+/// Скорость решений. На их качество сила не влияет.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Strength {
     Weak,
@@ -56,6 +68,14 @@ impl Strength {
         match self {
             Self::Weak => 8,
             Self::Medium => 4,
+            Self::Strong => 2,
+        }
+    }
+
+    /// Сколько отделов бот успевает улучшить за одно решение.
+    fn upgrades(self) -> usize {
+        match self {
+            Self::Weak | Self::Medium => 1,
             Self::Strong => 2,
         }
     }
@@ -102,6 +122,49 @@ pub struct Bot {
     pub tactic: Tactic,
     /// Город, с которого бот начинает.
     pub home: CityId,
+}
+
+/// К чему у сильного бота есть вкус.
+#[derive(Clone, Copy)]
+enum Matter {
+    /// Номер шаблона.
+    Trade(usize),
+    City(CityId),
+    /// Откуда брать деньги.
+    Money,
+    /// Когда становиться АО.
+    Public,
+    /// Кого скупать.
+    Target(CompanyId),
+}
+
+impl Bot {
+    /// Насколько это по душе сильному боту, `0..=1`: постоянно всю партию, у каждого бота и в каждой
+    /// партии по-своему. У остальных вкусов нет.
+    fn taste(&self, seed: i64, matter: Matter) -> Option<f64> {
+        if self.strength != Strength::Strong {
+            return None;
+        }
+        let matter = match matter {
+            Matter::Money => 1,
+            Matter::Public => 2,
+            Matter::City(c) => 1 << 8 | u64::from(c.0),
+            Matter::Trade(i) => 2 << 8 | i as u64,
+            Matter::Target(c) => 1 << 20 | u64::from(c.0),
+        };
+        // день 0: решения ботов начинаются с первого
+        let part = matter << 32 | u64::from(self.company.0);
+        Some(Purpose::Bots.random(seed, 0, part).number())
+    }
+
+    /// Во сколько раз такая постройка милее сильному боту, чем обычная. Свой город он любит больше других.
+    fn liking(&self, seed: i64, trade: usize, city: CityId) -> f64 {
+        let weigh =
+            |taste: Option<f64>, weight| taste.map_or(1.0, |t: f64| 1.0 + (2.0 * t - 1.0) * weight);
+        let place = self.taste(seed, Matter::City(city));
+        let place = place.map(|t| if city == self.home { 1.0 } else { t });
+        weigh(self.taste(seed, Matter::Trade(trade)), TRADE_TASTE) * weigh(place, CITY_TASTE)
+    }
 }
 
 /// Вымышленные названия компаний ботов.
@@ -214,7 +277,14 @@ pub(crate) fn settle_in(game: &mut Game, country: &Country, id: CompanyId) {
         let mut rng = Purpose::Bots.random(world.seed, day, n << 32 | u64::from(id.0));
         let company = &world.companies[id.index()];
         let budget = company.cash.max(0.0) * bot.tactic.share();
-        let choice = choose_build(country, &market, company, &bot, budget, &mut rng);
+        let choice = choose_build(
+            country,
+            &market,
+            company,
+            &bot,
+            (budget, company.cash),
+            &mut rng,
+        );
         if let Some((action, _)) = choice {
             let _ = game.apply_bot(country, id, action);
         }
@@ -246,6 +316,8 @@ pub fn decide_all(
 
 /// Общая картина рынка на день, только для чтения.
 struct Market {
+    /// Зерно мира: от него вкусы.
+    seed: i64,
     /// Занятые участки, по возрастанию.
     occupied: Vec<PlotId>,
     /// Сколько отделов сбыта и торговых залов продают товар: `город бота × товар`.
@@ -279,6 +351,7 @@ impl Market {
         }
         occupied.sort_unstable();
         Self {
+            seed: world.seed,
             occupied,
             sellers,
             floor: finance::Floor::new(world),
@@ -300,12 +373,14 @@ fn decide(country: &Country, world: &World, market: &Market, bot: &Bot, day: u32
     let company = &world.companies[bot.company.index()];
     let mut rng = Purpose::Bots.random(world.seed, day, u64::from(bot.company.0));
     let mut plan = Vec::new();
-    manage(world, country, company, bot, &mut plan);
+    manage(world, country, company, &mut plan);
     let cash = finance::decide(country, world, &market.floor, bot, &mut plan);
     let small = market.floor.worth(bot.company) < SMALL;
-    if small && start_over(company, bot, cash, &mut plan) {
+    // на стройку может не остаться ничего, хотя деньги на счёте есть
+    if small && start_over(company, cash.max(company.cash), &mut plan) {
         return plan;
     }
+    let cash = cash - running(company) - pledged(country, company);
     let least = match small {
         true if cash < LAST.0 => LAST.1,
         true => SMALL_SHARE,
@@ -316,7 +391,8 @@ fn decide(country: &Country, world: &World, market: &Market, bot: &Bot, day: u32
     let room = company.buildings.len() < MAX_BUILDINGS || !world.is_bot(bot.company);
     let expand = (bot.tactic != Tactic::Passive || rng.number() < 0.5) && room;
     if expand
-        && let Some((action, cost)) = choose_build(country, market, company, bot, budget, &mut rng)
+        && let Some((action, cost)) =
+            choose_build(country, market, company, bot, (budget, cash), &mut rng)
     {
         budget -= cost;
         plan.push(action);
@@ -325,50 +401,37 @@ fn decide(country: &Country, world: &World, market: &Market, bot: &Bot, day: u32
     plan
 }
 
-/// Маленькое дело прогорает, а денег почти нет: снести последнюю постройку и попробовать другое.
-/// Слабый замечает это, только когда счёт уже пуст.
-fn start_over(company: &Company, bot: &Bot, cash: f64, plan: &mut Vec<Command>) -> bool {
-    let month = &company.turnover;
-    let days = f64::from(company.day % crate::finance::MONTH).max(1.0);
-    let daily = (month.revenue - month.cost) / days;
-    let reserve = if bot.strength == Strength::Weak {
-        0.0
-    } else {
-        20.0
-    };
-    // постройка, которой меньше месяца, ещё не вышла на свой доход
-    let ready = company.day >= 25 && days >= 10.0;
-    let Some(last) = company.buildings.last() else {
-        return false;
-    };
-    if !ready
-        || daily >= 0.0
-        || cash > -daily * reserve
-        || company.credit.collateral(last.id).is_some()
-    {
+/// Дней, за которые судят о прибыли: разовая закупка их не определяет.
+const RECENT: usize = 10;
+/// Постройка моложе ещё не вышла на свой доход.
+const GROWN_UP: usize = 25;
+/// Убыточное дело ждёт сноса, пока денег хватает на столько дней.
+const ENDURE: f64 = 20.0;
+
+/// Маленькое дело прогорает, а денег почти нет: снести самую убыточную постройку и попробовать другое.
+/// Стройка убытком не считается, иначе бот сносил бы здоровое дело сразу после вложений.
+fn start_over(company: &Company, cash: f64, plan: &mut Vec<Command>) -> bool {
+    let journal = &company.journal;
+    let losing = |daily: f64| daily < 0.0 && cash <= -daily * ENDURE;
+    if !journal.daily(RECENT).is_some_and(losing) {
         return false;
     }
-    plan.push(Command::Demolish(last.id));
+    let free = |b: &&OwnedBuilding| company.credit.collateral(b.id).is_none();
+    let list = company.buildings.iter().filter(free);
+    let worst = list
+        .filter_map(|b| Some((journal.daily_at(b.id, RECENT, GROWN_UP)?, b.id)))
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    let Some((_, id)) = worst.filter(|w| w.0 < 0.0) else {
+        return false;
+    };
+    plan.push(Command::Demolish(id));
     true
 }
 
-/// Насколько выбор бота случаен: с годами средний и слабый ошибаются реже.
-fn whim(company: &Company, strength: Strength) -> f64 {
-    let years = f64::from(company.day) / 360.0;
-    let pace = if strength == Strength::Weak { 0.3 } else { 0.6 };
-    1.0 / (1.0 + years * pace)
-}
-
-/// Цены залов, зарплаты и реклама. Слабые боты этим не занимаются.
-fn manage(world: &World, country: &Country, company: &Company, bot: &Bot, plan: &mut Vec<Command>) {
-    if bot.strength == Strength::Weak {
-        return;
-    }
-    // сильный не даёт людям работать медленнее, средний спохватывается, когда они уже уходят
-    let (below, share) = match bot.strength {
-        Strength::Strong => (spirit::LOW + 3.0, 0.05),
-        _ => (spirit::LEAVE, 0.03),
-    };
+/// Цены залов, зарплаты, рабочий дух и реклама.
+fn manage(world: &World, country: &Country, company: &Company, plan: &mut Vec<Command>) {
+    // не ждать, пока люди начнут работать медленнее и уходить
+    let (below, share) = (spirit::LOW + 3.0, 0.05);
     let money = company.cash.max(0.0) * share;
     for help in company.cheer(country, &world.cities, below, money) {
         plan.push(Command::Encourage(help.building, help.deed));
@@ -399,11 +462,7 @@ fn manage(world: &World, country: &Country, company: &Company, bot: &Bot, plan: 
                     let budget = (company.cash * 0.0005).min(300.0).floor();
                     plan.push(Command::Unit(at, UnitAction::Budget(budget)));
                 }
-                kind if bot.strength == Strength::Strong
-                    && kind.workers(u.level) > 0
-                    && u.salary.is_none()
-                    && u.staffing() < 0.8 =>
-                {
+                kind if kind.workers(u.level) > 0 && u.salary.is_none() && u.staffing() < 0.8 => {
                     if let Some(city) = country.city_of(b.plot) {
                         let wage = (world.cities.get(city).wage * 1.3).floor();
                         plan.push(Command::Unit(at, UnitAction::Salary(Some(wage))));
@@ -413,6 +472,35 @@ fn manage(world: &World, country: &Country, company: &Company, bot: &Bot, plan: 
             }
         }
     }
+}
+
+/// Дней, самый дорогой из которых показывает, сколько денег нужно работе.
+const MEMORY: usize = 60;
+
+/// Сколько денег нужно под рукой работающим предприятиям на сырьё, товар и зарплату: самый дорогой
+/// день за два месяца. Без них лучший завод встаёт ради новой лавки, а оставленное по нынешним,
+/// уже упавшим расходам его не поднимет.
+fn running(company: &Company) -> f64 {
+    company.journal.dearest(MEMORY)
+}
+
+/// Сколько денег ещё понадобится новым предприятиям, пока они не начнут кормить себя.
+fn pledged(country: &Country, company: &Company) -> f64 {
+    let new = company.buildings.iter().filter(|b| {
+        let journal = &company.journal;
+        !b.stored && journal.detailed() && journal.daily_at(b.id, 1, GROWN_UP).is_none()
+    });
+    new.filter_map(|b| {
+        let city = country.city_of(b.plot)?;
+        let city = CITIES.iter().position(|&c| c == city)?;
+        let trade = |u: &&crate::Unit| matches!(u.kind, UnitKind::Sales | UnitKind::Retail);
+        let product = b.units.iter().rev().flatten().find(trade)?.product;
+        let known = TEMPLATES.iter().zip(KNOWLEDGE);
+        let mut same = known.filter(|(t, _)| t.building == b.kind && sold_product(t) == product);
+        let (_, _, need) = same.next()?.1.1[city]?;
+        Some(f64::from(need) * 1e3)
+    })
+    .sum()
 }
 
 /// Товар, который продаёт шаблон: последний отдел сбыта или торговый зал.
@@ -428,65 +516,94 @@ fn sold_product(t: &Template) -> Option<Product> {
     }
 }
 
-/// Что и где построить: команда и её цена. `None` — сейчас ничего.
+/// Вариант постройки: отдача, номер шаблона, город и хватает ли на него денег сейчас.
+struct Choice {
+    value: f64,
+    trade: usize,
+    city: CityId,
+    ready: bool,
+}
+
+/// Сколько вариантов бот проверяет, пока не найдёт свободный участок.
+const LOOK: usize = 6;
+
+/// Что и где построить: команда и её цена. `None` — сейчас ничего. На стройку можно пустить
+/// `budget`, а вместе с первым товаром она должна уложиться в `cash`.
 fn choose_build(
     country: &Country,
     market: &Market,
     company: &Company,
     bot: &Bot,
-    budget: f64,
+    (budget, cash): (f64, f64),
     rng: &mut Random,
 ) -> Option<(Command, f64)> {
+    // пока дело приносит деньги, маленькая компания подождёт и накопит на хорошее, а не потратит
+    // последнее на что попало
+    let worth = market.floor.worth(bot.company);
+    let earns = company.journal.daily(RECENT).is_some_and(|d| d > 0.0);
+    let reach = if worth < SMALL && earns {
+        worth.max(cash)
+    } else {
+        cash
+    };
+    let strong = bot.strength == Strength::Strong;
     let mut options = Vec::new();
-    let whim = whim(company, bot.strength);
-    for (t, (key, cells)) in TEMPLATES.iter().zip(KNOWLEDGE) {
+    for (trade, (t, (key, cells))) in TEMPLATES.iter().zip(KNOWLEDGE).enumerate() {
         debug_assert_eq!(t.key, *key);
-        for (ci, cell) in cells.iter().enumerate() {
-            let Some((profit, cost)) = *cell else {
+        for (at, (&cell, city)) in cells.iter().zip(CITIES).enumerate() {
+            let Some((profit, cost, need)) = cell else {
                 continue;
             };
-            let home = CITIES[ci] == bot.home;
-            if (bot.strength == Strength::Weak && !home) || f64::from(cost) * 1e3 > budget {
-                continue;
-            }
-            let roi = f64::from(profit) / f64::from(cost.max(1));
-            let value = roi / (1.0 + 0.5 * market.sellers(ci, sold_product(t)));
-            let score = match bot.strength {
-                Strength::Strong if value > 0.05 => value * rng.range(0.9, 1.1),
-                Strength::Medium => {
-                    let away = if home { 0.0 } else { 0.3 };
-                    value.clamp(-2.0, 2.0) + rng.range(0.0, 1.5) * whim - away * whim
-                }
-                Strength::Weak => value.clamp(-1.0, 1.0) + rng.range(0.0, 4.0) * whim,
-                Strength::Strong => continue,
-            };
-            if bot.strength != Strength::Medium || score > 0.5 * whim {
-                options.push((score, t, CITIES[ci]));
+            // предприятию нужны и деньги на первый товар: без них оно встанет и прогорит
+            let whole = f64::from(cost + need);
+            let roi = f64::from(profit) / whole.max(1.0);
+            let value = roi / (1.0 + 0.5 * market.sellers(at, sold_product(t)));
+            if value > LEAST && whole * 1e3 <= reach {
+                options.push(Choice {
+                    value: value * rng.range(0.9, 1.1),
+                    trade,
+                    city,
+                    ready: f64::from(cost) * 1e3 <= budget && whole * 1e3 <= cash,
+                });
             }
         }
     }
-    options.sort_by(|a, b| b.0.total_cmp(&a.0));
-    for (_, t, city) in options.into_iter().take(3) {
-        if let Some((plot, cost)) = find_plot(country, market, company, bot, t, city, budget, rng) {
-            let action = Command::BuildTemplate {
-                plot,
-                key: t.key.into(),
-                style: rng.integer(0, i32::from(t.building.style_count()) - 1) as u8,
-            };
-            return Some((action, cost));
-        }
+    let mut place = |c: &Choice, money: f64| {
+        let t = &TEMPLATES[c.trade];
+        let (plot, cost) = find_plot(country, market, company, t, c.city, money, rng)?;
+        let action = Command::BuildTemplate {
+            plot,
+            key: t.key.into(),
+            style: rng.integer(0, i32::from(t.building.style_count()) - 1) as u8,
+        };
+        Some((action, cost))
+    };
+    // лучшее из того, под что есть участок: с ним сравнивается остальное
+    options.sort_by(|a, b| b.value.total_cmp(&a.value));
+    let mut top = options.iter().take(LOOK);
+    let (best, built) = top.find_map(|c| Some((c, place(c, reach)?)))?;
+    if !strong && best.ready && built.1 <= budget {
+        return Some(built);
     }
-    None
+    let good = best.value.min(QUICK) * GOOD;
+    options.retain_mut(|c| {
+        let keep = c.ready && c.value >= good;
+        c.value = c.value.min(QUICK) * bot.liking(market.seed, c.trade, c.city);
+        keep
+    });
+    options.sort_by(|a, b| b.value.total_cmp(&a.value));
+    let mut top = options.iter().take(LOOK);
+    top.find_map(|c| place(c, budget))
 }
 
-/// Свободный подходящий участок и полная цена постройки. Сильный бот выбирает самый дешёвый
-/// из найденных, остальные берут первый.
-#[allow(clippy::too_many_arguments)]
+/// Сколько участков бот смотрит, выбирая место.
+const TRIES: usize = 48;
+
+/// Самый дешёвый подходящий участок из нескольких случайных и полная цена постройки.
 fn find_plot(
     country: &Country,
     market: &Market,
     company: &Company,
-    bot: &Bot,
     t: &Template,
     city: CityId,
     budget: f64,
@@ -501,13 +618,8 @@ fn find_plot(
         let list = c.deposits.iter().filter_map(|&d| country.deposit_plot(d));
         list.collect()
     } else {
-        let tries = match bot.strength {
-            Strength::Strong => 48,
-            Strength::Medium => 24,
-            Strength::Weak => 12,
-        };
         let last = c.plot_count() as i32 - 1;
-        (0..tries)
+        (0..TRIES)
             .map(|_| PlotId(c.first_plot.0 + rng.integer(0, last) as u32))
             .collect()
     };
@@ -521,9 +633,6 @@ fn find_plot(
         };
         if cost > budget {
             continue;
-        }
-        if bot.strength != Strength::Strong {
-            return Some((plot, cost));
         }
         if best.is_none_or(|(_, c)| cost < c) {
             best = Some((plot, cost));
@@ -558,23 +667,27 @@ fn template_cost(country: &Country, company: &Company, plot: PlotId, t: &Templat
     Some(cost)
 }
 
-/// Улучшения производящих отделов: средний — до 3-го уровня по одному за раз, сильный — до 6-го по два.
+/// До какого уровня боты улучшают отделы.
+const TOP_LEVEL: u32 = 6;
+/// Отдел, у которого скопилось больше стольких дней выпуска, не улучшают: лишнее не купят, а людям платить.
+const PILE: f64 = 3.0;
+
+/// Улучшения производящих отделов, начиная с дешёвых.
 fn upgrade(company: &Company, bot: &Bot, mut budget: f64, plan: &mut Vec<Command>) {
-    let (cap, count) = match bot.strength {
-        Strength::Weak => return,
-        Strength::Medium => (3, 1),
-        Strength::Strong => (6, 2),
-    };
     let mut list: Vec<(f64, UnitRef)> = company
         .buildings
         .iter()
         .filter(|b| !b.stored)
         .flat_map(|b| b.units())
-        .filter(|(_, u)| u.kind.is_producing() && u.level < cap && u.staffing() >= 0.9)
+        .filter(|(_, u)| u.kind.is_producing() && u.level < TOP_LEVEL && u.staffing() >= 0.9)
+        .filter(|(_, u)| {
+            let stock = u.product.map_or(0.0, |p| u.stock.amount(p));
+            stock <= u.report.done * PILE
+        })
         .map(|(at, u)| (u.kind.upgrade_cost(u.level), at))
         .collect();
     list.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    for (cost, at) in list.into_iter().take(count) {
+    for (cost, at) in list.into_iter().take(bot.strength.upgrades()) {
         if cost > budget {
             break;
         }
@@ -584,14 +697,4 @@ fn upgrade(company: &Company, bot: &Bot, mut budget: f64, plan: &mut Vec<Command
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn knowledge_lists_every_template_in_order() {
-        assert_eq!(KNOWLEDGE.len(), TEMPLATES.len());
-        for (t, (key, _)) in TEMPLATES.iter().zip(KNOWLEDGE) {
-            assert_eq!(t.key, *key);
-        }
-    }
-}
+mod tests;

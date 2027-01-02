@@ -138,13 +138,13 @@ fn bots_share_land_fairly_and_strong_ones_get_ahead() {
 #[test]
 fn party_with_bots_saves_and_continues_exactly() {
     let pool = TaskPoolBuilder::new().num_threads(2).build();
-    let mut game = live(&Setup::default(), 20, 2);
+    let mut game = live(&Setup::default(), 40, 2);
     let dir = std::env::temp_dir().join(format!("di-bots-{}", std::process::id()));
     let store = Store::new(&dir);
     store.save(Slot::FIRST, &game, &MAP).unwrap();
     let mut loaded = store.load(Slot::FIRST, &MAP).unwrap().unwrap().game;
     assert_eq!(loaded, game);
-    for _ in 0..10 {
+    for _ in 0..30 {
         game.run_day(&MAP, &pool);
         loaded.run_day(&MAP, &pool);
     }
